@@ -59,7 +59,10 @@ function render() {
   el('status').textContent=data.error || (!data.connected?'gpsd offline':s?'Receiving sky reports':'Waiting for a fresh sky report');
   el('fix').textContent=({1:'No fix',2:'2D fix',3:'3D fix'})[t?.mode] || '—';
   el('position').textContent=t?.mode>=2 && number(t.lat) && number(t.lon)?fmt(t.lat,'°',5)+' / '+fmt(t.lon,'°',5):'';
-  el('count').textContent=s ? sats.filter(v=>v.used).length+' / '+sats.length : '—';
+  const hasList = Array.isArray(s?.satellites);
+  const used = s?.uSat ?? (hasList ? sats.filter(v=>v.used).length : null);
+  const reported = hasList ? sats.length : s?.nSat;
+  el('count').textContent=s ? fmt(used)+' / '+fmt(reported) : '—';
   el('dop').textContent=fmt(s?.pdop,'',2);el('hdop').textContent=fmt(s?.hdop,'',2);
   draw('sky',sats,false);draw('geometry',sats,true);
   const rows=sats.map(v=>{

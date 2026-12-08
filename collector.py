@@ -7,14 +7,33 @@ import time
 
 ROOT = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/pi-sky"))
 DEVICE = os.environ.get("GPSD_DEVICE", "")
+MAX_AGE = 20
+
+
+def update_report(devices, device, report, now):
+    kind = report["class"]
+    fields = devices.setdefault(device, {}).setdefault(kind, {})
+    if kind == "TPV" and report.get("mode") in (0, 1):
+        fields.clear()
+    if kind == "SKY" and report.get("nSat") == 0 and "satellites" not in report:
+        report = {**report, "satellites": []}
+    if kind == "SKY" and "satellites" in report:
+        fields.pop("uSat", None)
+        fields.pop("nSat", None)
+    for key, value in report.items():
+        fields[key] = (now, value)
 
 
 def publish(devices, connected):
     now = time.monotonic()
     result = {}
     for device, reports in devices.items():
-        current = {kind: data for kind, (when, data) in reports.items()
-                   if now - when <= 20}
+        current = {}
+        for kind, fields in reports.items():
+            fresh = {key: value for key, (when, value) in fields.items()
+                     if now - when <= MAX_AGE}
+            if fresh:
+                current[kind] = fresh
         if current:
             result[device] = current
     tmp = ROOT / "state.tmp"
@@ -51,7 +70,7 @@ def collect():
                     if kind not in ("TPV", "SKY") or (DEVICE and DEVICE != device):
                         continue
                     json.dumps(obj, allow_nan=False)
-                    devices.setdefault(device, {})[kind] = (time.monotonic(), obj)
+                    update_report(devices, device, obj, time.monotonic())
                 except (ValueError, UnicodeError):
                     continue
             if time.monotonic() - last_write >= 1:

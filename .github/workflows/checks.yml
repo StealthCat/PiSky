@@ -11,6 +11,7 @@ jobs:
       - name: Check source
         run: |
           python3 -m py_compile collector.py
+          python3 -m unittest discover -s tests
           node --check app.js
           sh -n install.sh
       - name: Install and exercise default site
