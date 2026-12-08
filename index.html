@@ -9,11 +9,8 @@
 <div class="plots"><section><h2>Satellite sky</h2><p>North up · horizon at rim · zenith at center</p><canvas id="sky" class="chart" aria-label="Satellite sky plot. Directions are listed in the table."></canvas><small>Filled green marks are used in the fix. Open marks are in view.</small></section>
 <section><h2>Fix geometry</h2><p>Local horizon viewed from above and to the south</p><canvas id="geometry" class="chart" aria-label="Directions from receiver to satellites used in the solution"></canvas><small>Rays show the directions used in the solution. Lengths are normalized. A lower position DOP indicates better geometry.</small></section></div>
 <section style="margin-bottom:18px">
-<div class="bar"><h2>Ground observer</h2><div>
-<label>Face <select id="heading"><option value="0">North</option><option value="90">East</option><option value="180">South</option><option value="270">West</option></select></label>
-<label>Look <select id="tilt"><option value="35">Up 35°</option><option value="0">At horizon</option><option value="90">Straight up</option></select></label>
-</div></div>
-<canvas id="observer" style="width:100%;height:clamp(300px,48vw,490px);display:block" aria-label="Observer sky chart. Visible stars and constellations are listed below."></canvas>
+<h2>Ground observer</h2><p>360° sky panorama · zenith at center · horizon at rim · north up, east left</p>
+<canvas id="observer" style="width:min(100%,760px);aspect-ratio:1;display:block;margin:auto" aria-label="Full sky as seen looking straight up. The center is overhead. Rings mark 60 and 30 degrees above the horizon."></canvas>
 <p id="observer-note"></p><details><summary>Stars and constellations in view</summary><p id="observer-objects"></p></details>
 </section>
 <section><div class="bar"><h2>Satellites</h2><small id="position"></small></div><div class="table"><table><thead><tr><th>Satellite</th><th>Azimuth</th><th>Elevation</th><th>Best C/N₀</th><th>In solution</th></tr></thead><tbody id="rows"></tbody></table></div></section>

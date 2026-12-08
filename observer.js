@@ -53,15 +53,14 @@ const Observer = (() => {
     const a = az*rad, h = alt*rad;
     return [Math.sin(a)*Math.cos(h), Math.cos(a)*Math.cos(h), Math.sin(h)];
   }
-  function camera(heading, tilt, w, h) {
-    const a = heading*rad, t = tilt*rad, focal = Math.min(w,h)*0.63;
-    return ([e,n,u]) => {
-      if (u < -1e-8) return null;
-      const forward = e*Math.sin(a) + n*Math.cos(a);
-      const depth = forward*Math.cos(t) + u*Math.sin(t);
-      if (depth < 0.01) return null;
-      return [w/2 + focal*(e*Math.cos(a)-n*Math.sin(a))/depth,
-        h/2 - focal*(u*Math.cos(t)-forward*Math.sin(t))/depth];
+  // Azimuthal equidistant projection as seen looking up: north up, east left.
+  function skyProjection(cx, cy, radius) {
+    return ([east, north, up]) => {
+      if (up < -1e-10) return null;
+      const horizontalLength = Math.hypot(east, north);
+      if (horizontalLength < 1e-12) return [cx, cy];
+      const distance = radius * Math.atan2(horizontalLength, Math.max(0, up)) / (Math.PI / 2);
+      return [cx - distance * east / horizontalLength, cy - distance * north / horizontalLength];
     };
   }
   function draw(fix, satellites) {
@@ -71,17 +70,17 @@ const Observer = (() => {
     const ratio = window.devicePixelRatio || 1;
     canvas.width = Math.round(w*ratio); canvas.height = Math.round(h*ratio);
     const c = canvas.getContext('2d'); c.scale(ratio,ratio);
-    const heading = Number(get('heading').value), tilt = Number(get('tilt').value);
-    const project = camera(heading,tilt,w,h);
-    const visible = p => p && p[0]>=0 && p[0]<=w && p[1]>=0 && p[1]<=h;
-    const gradient = c.createLinearGradient(0,0,0,h);
+    const cx = w/2, cy = h/2, radius = Math.max(1, Math.min(cx,cy)-26);
+    const project = skyProjection(cx,cy,radius);
+    const gradient = c.createRadialGradient(cx,cy,0,cx,cy,radius);
     gradient.addColorStop(0,'#070f21'); gradient.addColorStop(1,'#1d384a');
-    c.fillStyle=gradient; c.fillRect(0,0,w,h);
-    const horizon = project(direction(heading,0));
-    if (horizon && horizon[1]<=h) {
-      c.fillStyle='#152c2d'; c.fillRect(0,horizon[1],w,h-horizon[1]);
-      c.fillStyle='#73988f'; c.fillRect(0,horizon[1],w,1);
+    c.beginPath(); c.arc(cx,cy,radius,0,2*Math.PI); c.fillStyle=gradient; c.fill();
+    for (const elevation of [0,30,60]) {
+      c.beginPath(); c.arc(cx,cy,radius*(1-elevation/90),0,2*Math.PI);
+      c.strokeStyle=elevation===0?'#73988f':'#294250'; c.stroke();
     }
+    c.beginPath(); c.moveTo(cx-5,cy); c.lineTo(cx+5,cy);
+    c.moveTo(cx,cy-5); c.lineTo(cx,cy+5); c.strokeStyle='#b7d4c6'; c.stroke();
     c.font='12px system-ui';
     const boxes=[];
     function label(text,x,y,color) {
@@ -90,9 +89,11 @@ const Observer = (() => {
       if(boxes.some(([l,b,r,t])=>x<r+3 && x+width>l-3 && y>b-2 && y-12<t+2)) return;
       boxes.push([x,y-12,x+width,y]); c.fillStyle=color; c.fillText(text,x,y);
     }
+    label('Zenith',cx+7,cy-5,'#b7d4c6');
     for(const [i,name] of ['N','NE','E','SE','S','SW','W','NW'].entries()){
       const p=project(direction(i*45,0));
-      if(visible(p)) label(name,p[0],p[1]+15,'#b7d4c6');
+      const offset = (radius+13)/radius;
+      label(name,cx+(p[0]-cx)*offset-c.measureText(name).width/2,cy+(p[1]-cy)*offset+4,'#b7d4c6');
     }
     const located=fix?.mode>=2 && Number.isFinite(fix.lat) && Number.isFinite(fix.lon);
     const gpsTime=Date.parse(fix?.time), receiverClock=Number.isFinite(gpsTime);
@@ -102,7 +103,7 @@ const Observer = (() => {
       const lst=sidereal(ms,fix.lon);
       for(const [name,[ra,dec]] of Object.entries(stars)){
         points[name]=project(horizontal(ra,dec,fix.lat,lst));
-        if(visible(points[name])) inView.push(name);
+        if(points[name]) inView.push(name);
       }
       for(const [name,paths] of Object.entries(patterns)){
         let anchor=null;
@@ -113,7 +114,7 @@ const Observer = (() => {
             const p=points[key];
             if(previous && p){
               c.moveTo(...previous); c.lineTo(...p);
-              if(visible(p) && visible(previous)) anchor ??= [(p[0]+previous[0])/2,(p[1]+previous[1])/2];
+              anchor ??= [(p[0]+previous[0])/2,(p[1]+previous[1])/2];
             }
             previous=p;
           }
@@ -131,7 +132,7 @@ const Observer = (() => {
     for(const sat of satellites){
       if(!Number.isFinite(sat.az) || !Number.isFinite(sat.el)) continue;
       const p=project(direction(sat.az,sat.el));
-      if(!visible(p)) continue;
+      if(!p) continue;
       const [x,y]=p; c.strokeStyle='#77edc2';c.strokeRect(x-3,y-3,6,6);
       if(sat.used){c.fillStyle='#77edc2';c.fillRect(x-2,y-2,4,4);}
       label(sat.name,x+6,y+12,'#96ebcc');
@@ -143,6 +144,6 @@ const Observer = (() => {
       ? [...outlines,...inView].join(', ') || 'No catalogued stars in this direction.'
       : 'Waiting for a position fix.';
   }
-  return {draw, sidereal, horizontal, camera};
+  return {draw, sidereal, horizontal, skyProjection};
 })();
 if(typeof module !== 'undefined') module.exports=Observer;

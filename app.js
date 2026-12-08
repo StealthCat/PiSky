@@ -85,6 +85,4 @@ async function refresh(){
   render();setTimeout(refresh,1500);
 }
 el('device').onchange=render;
-el('heading').onchange=render;
-el('tilt').onchange=render;
 window.addEventListener('resize',render);refresh();

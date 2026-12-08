@@ -25,7 +25,7 @@ The oblique view shows unit line-of-sight vectors for satellites flagged as used
 
 ## Ground observer view
 
-Choose the compass direction you are facing and look toward the horizon, up 35°, or straight overhead. The chart uses the selected receiver's position and UTC time. When receiver time is missing, it labels the browser-clock fallback. Green squares show satellites, cream points show bright stars and blue lines trace six familiar star patterns. The Big Dipper traces part of Ursa Major. Expand the list below the chart for names in crowded areas.
+The panorama shows the entire visible hemisphere at once. The zenith (90° elevation) is at the exact center, the inner rings mark 60° and 30°, and the outer circle is the horizon in every direction. North is at the top and east is on the left, as seen looking up. The chart uses the selected receiver's position and UTC time. When receiver time is missing, it labels the browser-clock fallback. Green squares show satellites, cream points show bright stars and blue lines trace six familiar star patterns. The Big Dipper traces part of Ursa Major. Expand the list below the chart for names in crowded areas.
 
 The star chart is an offline geometric reference, including during daylight. It uses rounded J2000 coordinates and approximate mean sidereal time. It omits precession, refraction, weather, and local obstructions. References: [Bright Star Catalog](https://catalog.data.gov/dataset/bright-star-catalog) and [US Naval Observatory sidereal time](https://aa.usno.navy.mil/faq/GAST).
 
