@@ -1,0 +1,25 @@
+name: Check PiSky
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Check source
+        run: |
+          python3 -m py_compile collector.py
+          node --check app.js
+          sh -n install.sh
+      - name: Install and exercise default site
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y nginx
+          sudo ./install.sh
+          sudo ./install.sh
+          systemctl is-active pi-sky
+          curl -fsS http://127.0.0.1/ | cmp index.html -
+          curl -gfsS --noproxy '*' 'http://[::1]/app.js' | cmp app.js -
+          curl --retry 5 --retry-all-errors -fsS http://127.0.0.1/state.json | python3 -c 'import json,sys; assert isinstance(json.load(sys.stdin)["devices"], dict)'

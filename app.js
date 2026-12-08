@@ -1,0 +1,83 @@
+'use strict';
+const el = id => document.getElementById(id);
+const names = ['GPS','SBAS','Galileo','BeiDou','IMES','QZSS','GLONASS','NavIC'];
+const number = Number.isFinite;
+const fmt = (n, units = '', digits = 0) => number(n) ? n.toFixed(digits) + units : '—';
+const radians = degrees => degrees * Math.PI / 180;
+let data = {devices:{}};
+function satellites(sky) {
+  const grouped = new Map();
+  for (const s of sky?.satellites || []) {
+    const name = number(s.gnssid) && number(s.svid)
+      ? (names[s.gnssid] || 'GNSS ' + s.gnssid) + ' ' + s.svid : 'PRN ' + (s.PRN ?? '?');
+    const record = grouped.get(name) || {name,used:false};
+    record.used ||= s.used === true;
+    if (number(s.az) && number(s.el) && s.az >= 0 && s.az <= 360 && s.el >= 0 && s.el <= 90) {
+      record.az = s.az; record.el = s.el;
+    }
+    if (number(s.ss)) record.ss = Math.max(record.ss ?? -Infinity, s.ss);
+    grouped.set(name,record);
+  }
+  return [...grouped.values()].sort((a,b)=> Number(b.used)-Number(a.used) || a.name.localeCompare(b.name,undefined,{numeric:true}));
+}
+function draw(id, sats, angled) {
+  const c = el(id), scale = (window.devicePixelRatio || 1) * c.clientWidth / 420;
+  c.width = Math.round(420*scale); c.height = Math.round(320*scale);
+  const ctx = c.getContext('2d'); ctx.scale(scale,scale);
+  const project = (east,north,up=0) => [210+126*east, (angled?200:160)-126*(angled ? 0.42 : 1)*north-(angled?114*up:0)];
+  function line(a,b,color) {
+    ctx.strokeStyle=color; ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();
+  }
+  function dot(p,r,color,fill) {
+    ctx.beginPath();ctx.arc(...p,r,0,2*Math.PI);ctx.strokeStyle=color;ctx.stroke();
+    if(fill){ctx.fillStyle=color;ctx.fill();}
+  }
+  const center=project(0,0);
+  for(const r of [1,2/3,1/3]){
+    ctx.strokeStyle='#38555f';ctx.beginPath();ctx.ellipse(...center,126*r,126*r*(angled ? 0.42 : 1),0,0,2*Math.PI);ctx.stroke();
+  }
+  ctx.font='12px system-ui';ctx.textAlign='center';
+  for (const [e,n,label] of [[0,1,'N'],[1,0,'E'],[0,-1,'S'],[-1,0,'W']]) {
+    line(center,project(e,n),'#344d56');ctx.fillStyle='#b1c8cf';ctx.fillText(label,...project(e*1.12,n*1.15));
+  }
+  for (const s of sats) {
+    if (!number(s.az) || (angled && !s.used)) continue;
+    const a=radians(s.az), h=radians(s.el), r=angled?Math.cos(h):1-s.el/90;
+    const p=project(r*Math.sin(a),r*Math.cos(a),Math.sin(h));
+    if (angled) line(center,p,'#4aab91');
+    dot(p,s.used?4.8:4,s.used?'#77edc2':'#b7cad6',s.used);
+    if(!angled){ctx.textAlign='left';ctx.fillStyle='#dce9ed';ctx.fillText(s.name,p[0]+7,p[1]-4);}
+  }
+  if(angled){dot(center,5,'#ffbd7e',true);ctx.fillStyle='#ffbd7e';ctx.textAlign='center';ctx.fillText('Receiver',center[0],center[1]+19);}
+}
+function render() {
+  const devices=Object.keys(data.devices), selector=el('device'), previous=selector.value;
+  if(JSON.stringify(devices)!==JSON.stringify([...selector.options].map(o=>o.value))){
+    selector.replaceChildren(...devices.map(d=>new Option(d,d))); if(devices.includes(previous))selector.value=previous;
+  }
+  const {TPV:t, SKY:s}=data.devices[selector.value] || {}, sats=satellites(s);
+  el('status').textContent=data.error || (!data.connected?'gpsd offline':s?'Receiving sky reports':'Waiting for a fresh sky report');
+  el('fix').textContent=({1:'No fix',2:'2D fix',3:'3D fix'})[t?.mode] || '—';
+  el('position').textContent=t?.mode>=2 && number(t.lat) && number(t.lon)?fmt(t.lat,'°',5)+' / '+fmt(t.lon,'°',5):'';
+  el('count').textContent=s ? sats.filter(v=>v.used).length+' / '+sats.length : '—';
+  el('dop').textContent=fmt(s?.pdop,'',2);el('hdop').textContent=fmt(s?.hdop,'',2);
+  draw('sky',sats,false);draw('geometry',sats,true);
+  const rows=sats.map(v=>{
+    const row=document.createElement('tr');
+    for(const text of [v.name,fmt(v.az,'°'),fmt(v.el,'°'),fmt(v.ss,' dB-Hz',1),v.used?'Used':'—']){
+      row.insertCell().textContent=text;
+    }
+    return row;
+  });
+  el('rows').replaceChildren(...rows);
+}
+async function refresh(){
+  try{
+    const r=await fetch('state.json',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+    if(!r.ok)throw Error();
+    const age=Date.parse(r.headers.get('Date'))-Date.parse(r.headers.get('Last-Modified'));
+    data=age>10000?{devices:{},error:'Collector stopped updating'}:await r.json();
+  }catch{data={devices:{},error:'Collector unavailable'};}
+  render();setTimeout(refresh,1500);
+}
+el('device').onchange=render;window.addEventListener('resize',render);refresh();

@@ -1,0 +1,17 @@
+[Unit]
+Description=Pi Sky gpsd collector
+After=network.target gpsd.socket
+
+[Service]
+DynamicUser=yes
+RuntimeDirectory=pi-sky
+RuntimeDirectoryMode=0755
+UMask=0022
+EnvironmentFile=-/etc/default/pi-sky
+ExecStart=/usr/bin/python3 /opt/pi-sky/collector.py
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

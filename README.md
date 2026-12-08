@@ -1,0 +1,28 @@
+# Pi Sky
+
+Live, local GNSS dashboard for a Raspberry Pi running gpsd. Requires Python 3, nginx and systemd. The collector connects to the existing gpsd at 127.0.0.1:2947 alongside gpsmon. PiSky is the default nginx site on HTTP port 80 over IPv4 and IPv6. Any client with access to that port can see receiver coordinates.
+
+## Install on Raspberry Pi OS or Ubuntu
+
+On the Pi, clone the repository using an account with access and run the installer. It disables the packaged nginx welcome-site symlink and checks the configuration before reloading nginx.
+
+```sh
+sudo apt install git nginx python3
+git clone https://github.com/StealthCat/PiSky.git
+cd PiSky
+sudo ./install.sh
+```
+
+Open `http://<pi-hostname>/` or use the Pi's LAN IP address. To update, run `git pull --ff-only && sudo ./install.sh` from the checkout.
+
+Multiple receivers appear in the selector. To restrict collection, set GPSD_DEVICE=/dev/ttyAMA0 (or the exact gpsd-reported path) in /etc/default/pi-sky and restart pi-sky.
+
+## Reading the plots
+
+The outer ring is the horizon. The inner rings are 30° and 60° elevation. The center is directly overhead. Multiple signals from one identified satellite share a marker and the table shows its strongest reported C/N₀. Satellites lacking a valid above-horizon direction appear only in the table.
+
+The oblique view shows unit line-of-sight vectors for satellites flagged as used. Widely separated directions generally yield better geometry. GNSS solves for position and clock offset using pseudoranges. Normal SKY and TPV messages provide the directions and the receiver solution, so this view does not depict measured range spheres. Position and horizontal dilution of precision (DOP) are dimensionless.
+
+## Diagnostics
+
+Check `systemctl status pi-sky`, `journalctl -u pi-sky -n 40`, and `curl http://127.0.0.1/state.json`. If connected but waiting for satellites, check for SKY reports using `gpspipe -w`. The collector expires sky and fix reports independently after 20 seconds and reconnects after a gpsd disconnect. Snapshots live in /run. Adjust the expiry in collector.py for unusually slow receivers.
