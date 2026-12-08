@@ -65,6 +65,7 @@ function render() {
   el('count').textContent=s ? fmt(used)+' / '+fmt(reported) : '—';
   el('dop').textContent=fmt(s?.pdop,'',2);el('hdop').textContent=fmt(s?.hdop,'',2);
   draw('sky',sats,false);draw('geometry',sats,true);
+  Observer.draw(t, sats);
   const rows=sats.map(v=>{
     const row=document.createElement('tr');
     for(const text of [v.name,fmt(v.az,'°'),fmt(v.el,'°'),fmt(v.ss,' dB-Hz',1),v.used?'Used':'—']){
@@ -83,4 +84,7 @@ async function refresh(){
   }catch{data={devices:{},error:'Collector unavailable'};}
   render();setTimeout(refresh,1500);
 }
-el('device').onchange=render;window.addEventListener('resize',render);refresh();
+el('device').onchange=render;
+el('heading').onchange=render;
+el('tilt').onchange=render;
+window.addEventListener('resize',render);refresh();

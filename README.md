@@ -23,6 +23,12 @@ The outer ring is the horizon. The inner rings are 30° and 60° elevation. The 
 
 The oblique view shows unit line-of-sight vectors for satellites flagged as used. Widely separated directions generally yield better geometry. GNSS solves for position and clock offset using pseudoranges. Normal SKY and TPV messages provide the directions and the receiver solution, so this view does not depict measured range spheres. Position and horizontal dilution of precision (DOP) are dimensionless.
 
+## Ground observer view
+
+Choose the compass direction you are facing and look toward the horizon, up 35°, or straight overhead. The chart uses the selected receiver's position and UTC time. When receiver time is missing, it labels the browser-clock fallback. Green squares show satellites, cream points show bright stars and blue lines trace six familiar star patterns. The Big Dipper traces part of Ursa Major. Expand the list below the chart for names in crowded areas.
+
+The star chart is an offline geometric reference, including during daylight. It uses rounded J2000 coordinates and approximate mean sidereal time. It omits precession, refraction, weather, and local obstructions. References: [Bright Star Catalog](https://catalog.data.gov/dataset/bright-star-catalog) and [US Naval Observatory sidereal time](https://aa.usno.navy.mil/faq/GAST).
+
 ## Diagnostics
 
 Check `systemctl status pi-sky`, `journalctl -u pi-sky -n 40`, and `curl http://127.0.0.1/state.json`. If connected but waiting for satellites, check for SKY reports using `gpspipe -w`. The collector expires sky and fix reports independently after 20 seconds and reconnects after a gpsd disconnect. Snapshots live in /run. Adjust the expiry in collector.py for unusually slow receivers.

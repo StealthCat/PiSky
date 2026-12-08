@@ -13,6 +13,7 @@ jobs:
           python3 -m py_compile collector.py
           python3 -m unittest discover -s tests
           node --check app.js
+          node --test tests/observer.test.js
           sh -n install.sh
       - name: Install and exercise default site
         run: |
@@ -22,5 +23,6 @@ jobs:
           sudo ./install.sh
           systemctl is-active pi-sky
           curl -fsS http://127.0.0.1/ | cmp index.html -
+          curl -fsS http://127.0.0.1/observer.js | cmp observer.js -
           curl -gfsS --noproxy '*' 'http://[::1]/app.js' | cmp app.js -
           curl --retry 5 --retry-all-errors -fsS http://127.0.0.1/state.json | python3 -c 'import json,sys; assert isinstance(json.load(sys.stdin)["devices"], dict)'
