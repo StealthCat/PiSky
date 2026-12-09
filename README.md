@@ -23,6 +23,8 @@ GPS opens by default. Use `#chrony` to bookmark the timing view. PiSky reads loc
 
 The selected source corresponds to the star in `chronyc sources`. Tracking supplies synchronization status and the system stratum. Reach shows the octal register with eight poll results, newest on the right. Green bars indicate valid replies. The poll column shows elapsed time per poll. Reference time uses UTC. Source addresses are visible to dashboard users.
 
+The selected source and source table use the Pi's local reverse resolver, including `/etc/hosts` and DNS according to the host's lookup order. IPv4 and IPv6 addresses appear while a lookup is pending or unavailable. Successful lookups refresh after five minutes and failed lookups retry after one minute. Reference clocks keep their Chrony labels, such as PPS and GPS.
+
 ## Reading the plots
 
 The outer ring is the horizon. The inner rings are 30° and 60° elevation. The center is directly overhead. Multiple signals from one identified satellite share a marker and the table shows its strongest reported C/N₀. Satellites lacking a valid above-horizon direction appear only in the table.

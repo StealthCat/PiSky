@@ -1,10 +1,53 @@
 """Read local chronyd monitoring reports without delaying gpsd."""
 import csv
+from concurrent.futures import ThreadPoolExecutor
+import ipaddress
 import math
+import socket
 import subprocess
 import time
 
 _latest = (0, {"error": "Waiting for Chrony"})
+_resolver = ThreadPoolExecutor(max_workers=4, thread_name_prefix="source-name")
+_lookups = {}
+
+
+def resolve_name(address):
+    try:
+        return socket.gethostbyaddr(address)[0] or address
+    except (OSError, UnicodeError):
+        return address
+
+
+def named_sources(sources, now):
+    """Publish completed host lookups without blocking either collector."""
+    active = set()
+    result = []
+    for source in sources:
+        address = source["name"]
+        if source["mode"] not in ("^", "="):
+            result.append(source)
+            continue
+        try:
+            ipaddress.ip_address(address)
+        except ValueError:
+            result.append(source)
+            continue
+        active.add(address)
+        name, expires, pending = _lookups.get(address, (address, 0, None))
+        if pending is not None and pending.done():
+            name = pending.result()
+            expires = now + (60 if name == address else 300)
+            pending = None
+        if pending is None and now >= expires:
+            pending = _resolver.submit(resolve_name, address)
+        _lookups[address] = name, expires, pending
+        result.append({**source, "name": name})
+    for address in _lookups.keys() - active:
+        _, _, pending = _lookups.pop(address)
+        if pending is not None:
+            pending.cancel()
+    return result
 
 
 def query(command):
@@ -64,4 +107,6 @@ def snapshot():
     when, status = _latest
     if when and time.monotonic() - when > 15:
         return {"error": "Chrony reports stopped updating."}
+    if "sources" in status:
+        return {**status, "sources": named_sources(status["sources"], time.monotonic())}
     return status

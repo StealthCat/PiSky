@@ -12,6 +12,7 @@ jobs:
         run: |
           python3 -m py_compile collector.py
           python3 -m unittest discover -s tests
+          python3 -c 'import timing; assert timing.resolve_name("127.0.0.1") == "localhost"'
           node --check app.js
           node --check chrony.js
           node --test tests/observer.test.js
