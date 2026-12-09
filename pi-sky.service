@@ -1,5 +1,5 @@
 [Unit]
-Description=Pi Sky gpsd collector
+Description=Pi Sky GPS and Chrony monitor
 After=network.target gpsd.socket
 
 [Service]

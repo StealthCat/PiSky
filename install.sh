@@ -7,8 +7,8 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 command -v nginx >/dev/null
 install -d /opt/pi-sky/www
-install -m 644 collector.py /opt/pi-sky/
-install -m 644 index.html app.js observer.js /opt/pi-sky/www/
+install -m 644 collector.py timing.py /opt/pi-sky/
+install -m 644 index.html app.js observer.js chrony.js /opt/pi-sky/www/
 install -m 644 pi-sky.service /etc/systemd/system/
 site=/etc/nginx/conf.d/pi-sky.conf
 welcome=/etc/nginx/sites-enabled/default

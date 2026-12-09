@@ -3,7 +3,10 @@ import json
 import os
 from pathlib import Path
 import socket
+import threading
 import time
+
+import timing
 
 ROOT = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/pi-sky"))
 DEVICE = os.environ.get("GPSD_DEVICE", "")
@@ -37,7 +40,7 @@ def publish(devices, connected):
         if current:
             result[device] = current
     tmp = ROOT / "state.tmp"
-    tmp.write_text(json.dumps({"connected": connected, "devices": result},
+    tmp.write_text(json.dumps({"connected": connected, "devices": result, "chrony": timing.snapshot()},
                               allow_nan=False), encoding="utf-8")
     os.replace(tmp, ROOT / "state.json")
 
@@ -79,6 +82,7 @@ def collect():
 
 
 if __name__ == "__main__":
+    threading.Thread(target=timing.monitor, daemon=True).start()
     while True:
         publish({}, False)
         try:

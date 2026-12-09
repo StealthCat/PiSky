@@ -51,6 +51,10 @@ function draw(id, sats, angled) {
   if(angled){dot(center,5,'#ffbd7e',true);ctx.fillStyle='#ffbd7e';ctx.textAlign='center';ctx.fillText('Receiver',center[0],center[1]+19);}
 }
 function render() {
+  if (!el('chrony').hidden) {
+    Chrony.render(data.chrony, data.error);
+    return;
+  }
   const devices=Object.keys(data.devices), selector=el('device'), previous=selector.value;
   if(JSON.stringify(devices)!==JSON.stringify([...selector.options].map(o=>o.value))){
     selector.replaceChildren(...devices.map(d=>new Option(d,d))); if(devices.includes(previous))selector.value=previous;
@@ -85,4 +89,35 @@ async function refresh(){
   render();setTimeout(refresh,1500);
 }
 el('device').onchange=render;
-window.addEventListener('resize',render);refresh();
+function selectPanel(name) {
+  for (const id of ['gps','chrony']) {
+    const active = id === name;
+    el(id).hidden = !active;
+    const tab = el(id+'-tab');
+    tab.setAttribute('aria-selected',String(active));
+    tab.tabIndex = active ? 0 : -1;
+  }
+  render();
+}
+for (const name of ['gps','chrony']) {
+  const tab = el(name+'-tab');
+  tab.onclick = () => {
+    history.replaceState(null,'','#'+name);
+    selectPanel(name);
+  };
+  tab.onkeydown = event => {
+    const other = name === 'gps' ? 'chrony' : 'gps';
+    const next = {ArrowRight:other,ArrowLeft:other,Home:'gps',End:'chrony'}[event.key];
+    if (!next) return;
+    event.preventDefault();
+    el(next+'-tab').click();
+    el(next+'-tab').focus();
+  };
+}
+function readPanel() {
+  selectPanel(location.hash === '#chrony' ? 'chrony' : 'gps');
+}
+window.addEventListener('hashchange',readPanel);
+window.addEventListener('resize',render);
+readPanel();
+refresh();

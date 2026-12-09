@@ -17,6 +17,12 @@ Open `http://<pi-hostname>/` or use the Pi's LAN IP address. To update, run `git
 
 Multiple receivers appear in the selector. To restrict collection, set GPSD_DEVICE=/dev/ttyAMA0 (or the exact gpsd-reported path) in /etc/default/pi-sky and restart pi-sky.
 
+## GPS and Chrony tabs
+
+GPS opens by default. Use `#chrony` to bookmark the timing view. PiSky reads local `chronyc -n -c tracking` and `chronyc -n -c sources` reports every five seconds. The Chrony tab requires the chronyc executable and a local chronyd that permits monitoring by the service user. GPS continues independently when Chrony is unavailable.
+
+The selected source corresponds to the star in `chronyc sources`. Tracking supplies synchronization status and the system stratum. Reach shows the octal register with eight poll results, newest on the right. Green bars indicate valid replies. The poll column shows elapsed time per poll. Reference time uses UTC. Source addresses are visible to dashboard users.
+
 ## Reading the plots
 
 The outer ring is the horizon. The inner rings are 30° and 60° elevation. The center is directly overhead. Multiple signals from one identified satellite share a marker and the table shows its strongest reported C/N₀. Satellites lacking a valid above-horizon direction appear only in the table.

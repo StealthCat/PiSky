@@ -13,16 +13,34 @@ jobs:
           python3 -m py_compile collector.py
           python3 -m unittest discover -s tests
           node --check app.js
+          node --check chrony.js
           node --test tests/observer.test.js
           sh -n install.sh
       - name: Install and exercise default site
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y nginx
+          sudo apt-get install -y nginx chrony
+          sudo systemctl start chrony
           sudo ./install.sh
           sudo ./install.sh
           systemctl is-active pi-sky
           curl -fsS http://127.0.0.1/ | cmp index.html -
           curl -fsS http://127.0.0.1/observer.js | cmp observer.js -
+          curl -fsS http://127.0.0.1/chrony.js | cmp chrony.js -
+          python3 - <<'PY'
+          import json, time, urllib.request
+          for attempt in range(20):
+              with urllib.request.urlopen("http://127.0.0.1/state.json") as response:
+                  report = json.load(response)["chrony"]
+              if "sources" in report:
+                  break
+              time.sleep(1)
+          assert "stratum" in report, report
+          PY
+          google-chrome --headless --disable-gpu --virtual-time-budget=3500 --dump-dom 'http://127.0.0.1/#chrony' > /tmp/chrony.html
+          grep -F 'aria-controls="chrony" aria-selected="true"' /tmp/chrony.html
+          grep -F '<dt>Reference ID</dt>' /tmp/chrony.html
+          google-chrome --headless --disable-gpu --virtual-time-budget=3500 --dump-dom 'http://127.0.0.1/' > /tmp/gps.html
+          grep -F 'aria-controls="gps" aria-selected="true"' /tmp/gps.html
           curl -gfsS --noproxy '*' 'http://[::1]/app.js' | cmp app.js -
           curl --retry 5 --retry-all-errors -fsS http://127.0.0.1/state.json | python3 -c 'import json,sys; assert isinstance(json.load(sys.stdin)["devices"], dict)'

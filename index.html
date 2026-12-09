@@ -1,10 +1,32 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pi Sky · Satellite monitor</title>
+<title>Pi Sky · GPS and Chrony</title>
 <style>
 *{box-sizing:border-box}body{margin:auto;padding:clamp(16px,4vw,52px);max-width:1380px;background:#0b161c;color:#edf6f6;font:16px/1.5 Inter,system-ui,sans-serif}header,.bar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}h1,h2,p{margin:0}h1{font-size:2rem;letter-spacing:-.04em}h2{font-size:1.15rem}p,small{color:#abc2ca}select{background:#162c34;color:inherit;padding:7px;border:1px solid #41616c;border-radius:5px}.metrics,.plots{display:grid;gap:14px;margin:18px 0}.metrics{grid-template-columns:repeat(4,1fr)}.plots{grid-template-columns:1fr 1fr}article,section{background:#10232b;border:1px solid #28444f;border-radius:12px;padding:18px}strong{display:block;font-size:1.5rem}.chart{width:100%;display:block;aspect-ratio:420/320}.table{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:8px;border-bottom:1px solid #28444f;white-space:nowrap}th{color:#acc4cb;font-size:.85em}#status{color:#8ee5c5}footer{margin-top:14px;color:#adc5cc}@media(max-width:720px){.metrics{grid-template-columns:1fr 1fr}.plots{grid-template-columns:1fr}}
+[role=tablist]{display:flex;gap:4px;padding:4px;background:#071118;border-radius:10px}
+[role=tab]{font:inherit;font-weight:600;cursor:pointer;background:transparent;color:#abc2ca;border:0;border-radius:7px;padding:8px 22px}
+[aria-selected=true]{color:#09251e;background:#8ee5c5}
+[role=tabpanel]{margin-top:18px}
+#chrony{font-variant-numeric:tabular-nums}
+#chrony strong{overflow-wrap:anywhere;font-size:clamp(1rem,2vw,1.35rem)}
+#chrony .metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+#chrony section+section{margin-top:18px}
+#chrony dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:16px;margin-bottom:0}
+dt{font-size:.87rem;color:#abc2ca}dd{margin:3px 0 0}
+.selected{background:#173b37;color:#9af5d3}
+.reach{display:inline-flex;gap:3px;margin-left:8px}
+.reach i{width:6px;height:11px;border-radius:2px;background:#48616a}
+.reach .hit{background:#77edc2}
+#clock-status{color:#ffca91}#clock-status.synced{color:#8ee5c5}
+@media(max-width:760px){#chrony .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
-<header><h1>Pi Sky</h1><span id="status" role="status">Connecting…</span><label>Receiver <select id="device" aria-label="Receiver"></select></label></header>
+<header><h1>Pi Sky</h1>
+<div role="tablist" aria-label="Monitor">
+<button role="tab" id="gps-tab" aria-controls="gps" aria-selected="true">GPS</button>
+<button role="tab" id="chrony-tab" aria-controls="chrony" aria-selected="false" tabindex="-1">Chrony</button>
+</div></header>
+<div id="gps" role="tabpanel" aria-labelledby="gps-tab" tabindex="0">
+<div class="bar"><span id="status" role="status">Connecting…</span><label>Receiver <select id="device" aria-label="Receiver"></select></label></div>
 <div class="metrics"><article><small>Position fix</small><strong id="fix">—</strong></article><article><small>Used / reported</small><strong id="count">—</strong></article><article><small>Position DOP</small><strong id="dop">—</strong></article><article><small>Horizontal DOP</small><strong id="hdop">—</strong></article></div>
 <div class="plots"><section><h2>Satellite sky</h2><p>North up · horizon at rim · zenith at center</p><canvas id="sky" class="chart" aria-label="Satellite sky plot. Directions are listed in the table."></canvas><small>Filled green marks are used in the fix. Open marks are in view.</small></section>
 <section><h2>Fix geometry</h2><p>Local horizon viewed from above and to the south</p><canvas id="geometry" class="chart" aria-label="Directions from receiver to satellites used in the solution"></canvas><small>Rays show the directions used in the solution. Lengths are normalized. A lower position DOP indicates better geometry.</small></section></div>
@@ -14,4 +36,22 @@
 <p id="observer-note"></p><details><summary>Stars and constellations in view</summary><p id="observer-objects"></p></details>
 </section>
 <section><div class="bar"><h2>Satellites</h2><small id="position"></small></div><div class="table"><table><thead><tr><th>Satellite</th><th>Azimuth</th><th>Elevation</th><th>Best C/N₀</th><th>In solution</th></tr></thead><tbody id="rows"></tbody></table></div></section>
-<script src="observer.js"></script><script src="app.js"></script></html>
+</div>
+<div id="chrony" role="tabpanel" aria-labelledby="chrony-tab" tabindex="0" hidden>
+<div class="bar"><h2>Clock synchronization</h2><span id="clock-status" role="status">Checking Chrony…</span></div>
+<div id="clock-reports" hidden>
+<div class="metrics">
+<article><small>Selected source</small><strong id="primary"></strong></article>
+<article><small>System stratum</small><strong id="stratum"></strong></article>
+<article><small>Clock correction</small><strong id="correction"></strong></article>
+<article><small>RMS offset</small><strong id="rms"></strong></article>
+</div>
+<section><div class="bar"><h2>Time sources</h2><small>Reach · last eight polls, newest at right</small></div>
+<div class="table" tabindex="0" aria-label="Chrony time sources"><table>
+<thead><tr><th>Source</th><th>State</th><th>Type</th><th>Stratum</th><th>Poll</th><th>Reach</th><th>Last RX</th><th>Adjusted</th><th>Measured</th><th>± Error</th></tr></thead>
+<tbody id="source-rows"></tbody></table></div>
+<p id="empty-sources" hidden>Chrony reports no sources.</p>
+</section>
+<section><h2>Clock tracking</h2><dl id="tracking"></dl></section>
+</div></div>
+<script src="observer.js"></script><script src="chrony.js"></script><script src="app.js"></script></html>
