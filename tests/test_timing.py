@@ -1,3 +1,5 @@
+import os
+import tempfile
 import unittest
 from concurrent.futures import Future
 from unittest.mock import patch
@@ -31,15 +33,47 @@ class TimingTests(unittest.TestCase):
     def test_pps_and_unreachable_source(self):
         tracking = "50505300,,1,1700000000.25,0.000001,-0.000003,0.000004,1.2,0.1,0.5,0,0.00001,1,Normal"
         sources = "#,*,PPS,0,-2,377,0,-0.000000024,-0.000000025,0.0000001\n^,?,192.0.2.5,0,6,0,4294967295,0,0,0"
-        with patch("timing.subprocess.run") as run:
+        with patch("timing.subprocess.run") as run, patch(
+                "timing.noselect_sources", return_value=(set(), set())):
             run.side_effect = [timing.subprocess.CompletedProcess([], 0, stdout=value)
-                               for value in [tracking, sources]]
+                               for value in [tracking, sources, sources]]
             result = timing.read_status()
         self.assertEqual(result["stratum"], 1)
         self.assertEqual(result["last"], -3e-6)
         self.assertEqual(result["sources"][0]["reach"], 255)
         self.assertEqual(result["sources"][0]["adjusted"], -24e-9)
         self.assertIsNone(result["sources"][1]["age"])
+
+    def test_noselect_configuration(self):
+        with tempfile.TemporaryDirectory() as folder:
+            main = os.path.join(folder, "chrony.conf")
+            with open(main, "w") as file:
+                file.write("# server 192.0.2.1 noselect\n"
+                           "server 192.0.2.5 iburst noselect\n"
+                           "Server Tick.Example NoSelect\n"
+                           "server 2001:DB8::0001 noselect\n"
+                           "peer 192.0.2.9\n"
+                           "refclock SHM 0 noselect\n"
+                           "refclock SHM 1 refid GPS\n"
+                           "refclock PPS /dev/pps0 refid PPS noselect\n"
+                           "refclock SOCK /run/x.sock noselect\n"
+                           f"sourcedir {folder}\nconfdir {folder}\n")
+            with open(os.path.join(folder, "lan.sources"), "w") as file:
+                file.write("pool pool.example noselect\nrefclock SHM 9 noselect\n")
+            names, refids = timing.noselect_sources([main, main])
+            self.assertEqual(names, {"192.0.2.5", "tick.example", "2001:db8::1", "pool.example"})
+            self.assertEqual(refids, {"SHM0", "PPS", "SOC3"})
+            rows = [("#", "SHM0"), ("#", "GPS"), ("^", "192.0.2.5"), ("^", "198.51.100.7"),
+                    ("^", "2001:db8::1"), ("=", "192.0.2.9")]
+            sources = [{"mode": mode, "name": name} for mode, name in rows]
+            configured = [dict(source) for source in sources]
+            configured[3]["name"] = "tick.example"
+            with patch("timing.CONFIGS", (main,)):
+                marked = timing.mark_noselect(sources, configured)
+                self.assertEqual([s["noselect"] for s in marked],
+                                 [True, False, True, True, True, False])
+                self.assertFalse(timing.mark_noselect(sources[3:4], [])[0]["noselect"])
+        self.assertEqual(timing.noselect_sources(["/nonexistent"]), (set(), set()))
 
     def test_missing_and_invalid_reports(self):
         with patch("timing.query", side_effect=FileNotFoundError):

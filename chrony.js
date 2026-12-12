@@ -16,7 +16,9 @@ const Chrony = (() => {
   function sourceRow(source) {
     const row = document.createElement('tr');
     if (source.state === '*') row.className = 'selected';
-    const values = [source.name, states[source.state] || source.state, types[source.mode] || source.mode,
+    const state = source.noselect && source.state === '?' ? 'Unselectable'
+      : states[source.state] || source.state;
+    const values = [source.name, state, types[source.mode] || source.mode,
       source.stratum, duration(2**source.poll), source.reach.toString(8).padStart(3,'0'),
       duration(source.age), duration(source.adjusted), duration(source.measured), duration(source.error)];
     for (const value of values) row.insertCell().textContent = value;

@@ -25,6 +25,8 @@ The selected source corresponds to the star in `chronyc sources`. Tracking suppl
 
 The selected source and source table use the Pi's local reverse resolver, including `/etc/hosts` and DNS according to the host's lookup order. IPv4 and IPv6 addresses appear while a lookup is pending or unavailable. Successful lookups refresh after five minutes and failed lookups retry after one minute. Reference clocks keep their Chrony labels, such as PPS and GPS.
 
+A source that Chrony's configuration marks `noselect` shows the state Unselectable. PiSky reads `/etc/chrony/chrony.conf` or `/etc/chrony.conf`, including `include`, `confdir` and `sourcedir` files, and matches servers by address or configured name and reference clocks by refid. Sources added at runtime with chronyc keep the state that Chrony reports.
+
 ## Reading the plots
 
 The outer ring is the horizon. The inner rings are 30° and 60° elevation. The center is directly overhead. Multiple signals from one identified satellite share a marker and the table shows its strongest reported C/N₀. Satellites lacking a valid above-horizon direction appear only in the table.
