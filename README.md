@@ -41,7 +41,7 @@ sudo ./install.sh --server lighttpd
 
 PiSky is then at `http://<pi-hostname>/pisky/`. Add `--path /other` to choose another path. The installer writes `/etc/lighttpd/conf-available/88-pi-sky.conf`, enables it, checks the configuration and restarts lighttpd, with no manual step. The existing site and its `/` URI stay as they are. The installer picks lighttpd by itself when nginx is not installed, and expects the Debian layout under `/etc/lighttpd`.
 
-The browser tab title starts with the Pi's short host name in title case, such as `Piaware · PiSky`, so several servers are easy to tell apart.
+The browser tab title starts with the Pi's short host name in title case, such as `Piaware · PiSky`, so several servers are easy to tell apart. The same name appears to the right of the page heading.
 
 Multiple receivers appear in the selector. To restrict collection, set GPSD_DEVICE=/dev/ttyAMA0 (or the exact gpsd-reported path) in /etc/default/pi-sky and restart pi-sky.
 
