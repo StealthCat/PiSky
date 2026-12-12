@@ -79,6 +79,7 @@ function render() {
   });
   el('rows').replaceChildren(...rows);
 }
+const pageTitle=document.title;
 async function refresh(){
   try{
     const r=await fetch('state.json',{cache:'no-store',signal:AbortSignal.timeout(5000)});
@@ -86,6 +87,10 @@ async function refresh(){
     const age=Date.parse(r.headers.get('Date'))-Date.parse(r.headers.get('Last-Modified'));
     data=age>10000?{devices:{},error:'Collector stopped updating'}:await r.json();
   }catch{data={devices:{},error:'Collector unavailable'};}
+  if(typeof data.host==='string'&&data.host){
+    const host=data.host.toLowerCase().replace(/(^|[^a-z0-9])([a-z])/g,(m,gap,letter)=>gap+letter.toUpperCase());
+    document.title=host+' · '+pageTitle;
+  }
   render();setTimeout(refresh,1500);
 }
 el('device').onchange=render;

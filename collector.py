@@ -40,8 +40,9 @@ def publish(devices, connected):
         if current:
             result[device] = current
     tmp = ROOT / "state.tmp"
-    tmp.write_text(json.dumps({"connected": connected, "devices": result, "chrony": timing.snapshot()},
-                              allow_nan=False), encoding="utf-8")
+    report = {"host": socket.gethostname().split(".")[0], "connected": connected,
+              "devices": result, "chrony": timing.snapshot()}
+    tmp.write_text(json.dumps(report, allow_nan=False), encoding="utf-8")
     os.replace(tmp, ROOT / "state.json")
 
 
