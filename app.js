@@ -90,6 +90,7 @@ async function refresh(){
   if(typeof data.host==='string'&&data.host){
     const host=data.host.toLowerCase().replace(/(^|[^a-z0-9])([a-z])/g,(m,gap,letter)=>gap+letter.toUpperCase());
     document.title=host+' · '+pageTitle;
+    el('host').textContent=host;
   }
   render();setTimeout(refresh,1500);
 }
