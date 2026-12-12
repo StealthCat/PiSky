@@ -31,7 +31,7 @@ include snippets/pi-sky.conf;
 
 Then run `sudo nginx -t && sudo systemctl reload nginx` and open `http://<pi-hostname>/pisky/`. Later runs with `--path` detect the include, check the configuration and reload nginx themselves. Rerun with a different path to move PiSky.
 
-The browser tab title starts with the Pi's short host name in title case, such as `Piaware · Pi Sky · GPS and Chrony`, so several servers are easy to tell apart.
+The browser tab title starts with the Pi's short host name in title case, such as `Piaware · PiSky`, so several servers are easy to tell apart.
 
 Multiple receivers appear in the selector. To restrict collection, set GPSD_DEVICE=/dev/ttyAMA0 (or the exact gpsd-reported path) in /etc/default/pi-sky and restart pi-sky.
 

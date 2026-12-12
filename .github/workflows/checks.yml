@@ -41,7 +41,7 @@ jobs:
           google-chrome --headless --disable-gpu --virtual-time-budget=3500 --dump-dom 'http://127.0.0.1/#chrony' > /tmp/chrony.html
           grep -F 'aria-controls="chrony" aria-selected="true"' /tmp/chrony.html
           grep -F '<dt>Reference ID</dt>' /tmp/chrony.html
-          grep -F "<title>$(hostname -s | python3 -c 'import re,sys; print(re.sub("(^|[^a-z0-9])([a-z])", lambda m: m[1]+m[2].upper(), sys.stdin.read().strip().lower()))') · Pi Sky · GPS and Chrony</title>" /tmp/chrony.html
+          grep -F "<title>$(hostname -s | python3 -c 'import re,sys; print(re.sub("(^|[^a-z0-9])([a-z])", lambda m: m[1]+m[2].upper(), sys.stdin.read().strip().lower()))') · PiSky</title>" /tmp/chrony.html
           google-chrome --headless --disable-gpu --virtual-time-budget=3500 --dump-dom 'http://127.0.0.1/' > /tmp/gps.html
           grep -F 'aria-controls="gps" aria-selected="true"' /tmp/gps.html
           curl -gfsS --noproxy '*' 'http://[::1]/app.js' | cmp app.js -
