@@ -15,6 +15,24 @@ sudo ./install.sh
 
 Open `http://<pi-hostname>/` or use the Pi's LAN IP address. To update, run `git pull --ff-only && sudo ./install.sh` from the checkout.
 
+### Install under a path on an existing nginx server
+
+To add PiSky to a server that already uses nginx for something else, such as PiAware, pass a path:
+
+```sh
+sudo ./install.sh --path /pisky
+```
+
+This mode leaves the existing sites, the `/` URI and the nginx welcome site untouched. It writes the PiSky locations to `/etc/nginx/snippets/pi-sky.conf` and does not reload nginx on the first run. Add this line inside the `server { }` block of the existing site, once:
+
+```nginx
+include snippets/pi-sky.conf;
+```
+
+Then run `sudo nginx -t && sudo systemctl reload nginx` and open `http://<pi-hostname>/pisky/`. Later runs with `--path` detect the include, check the configuration and reload nginx themselves. Rerun with a different path to move PiSky.
+
+The browser tab title starts with the Pi's short host name in title case, such as `Piaware · Pi Sky · GPS and Chrony`, so several servers are easy to tell apart.
+
 Multiple receivers appear in the selector. To restrict collection, set GPSD_DEVICE=/dev/ttyAMA0 (or the exact gpsd-reported path) in /etc/default/pi-sky and restart pi-sky.
 
 ## GPS and Chrony tabs
