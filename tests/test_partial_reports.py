@@ -18,18 +18,35 @@ class PartialReportTests(unittest.TestCase):
         with TemporaryDirectory() as directory, patch.object(collector, "ROOT", Path(directory)):
             with patch.object(collector.time, "monotonic", return_value=now):
                 collector.publish(self.devices, True)
-            return json.loads((Path(directory) / "state.json").read_text())["devices"]["receiver"]
+            return json.loads((Path(directory) / "state.json").read_text())["devices"].get("receiver", {})
 
     def test_summary_preserves_detail_until_detail_expires(self):
         satellites = [{"PRN": 1, "used": True}]
         self.report("SKY", 0, satellites=satellites)
         self.report("SKY", 10, uSat=12, pdop=1.21)
         self.assertEqual(self.snapshot(10)["SKY"]["satellites"], satellites)
-        self.assertNotIn("satellites", self.snapshot(21)["SKY"])
+        self.assertEqual(self.snapshot(21)["SKY"]["satellites"], satellites)
         self.assertEqual(self.snapshot(21)["SKY"]["uSat"], 12)
-        self.report("SKY", 22, satellites=[])
-        self.assertEqual(self.snapshot(22)["SKY"]["satellites"], [])
-        self.assertNotIn("uSat", self.snapshot(22)["SKY"])
+        self.assertNotIn("SKY", self.snapshot(31))
+        self.report("SKY", 32, satellites=[], uSat=0)
+        self.assertEqual(self.snapshot(32)["SKY"]["satellites"], [])
+        self.assertNotIn("uSat", self.snapshot(32)["SKY"])
+
+    def test_satellites_persist_across_split_reports(self):
+        gps = [{"gnssid": 0, "svid": 5, "sigid": 0, "ss": 30, "used": True},
+               {"gnssid": 0, "svid": 5, "sigid": 3, "ss": 25, "used": True}]
+        glonass = [{"gnssid": 6, "svid": 5, "ss": 20, "used": False}, {"PRN": 70}]
+        self.report("SKY", 0, satellites=gps, uSat=2, nSat=2)
+        self.report("SKY", 1, satellites=glonass, uSat=0, nSat=2)
+        sky = self.snapshot(1)["SKY"]
+        self.assertEqual(sky["satellites"], gps + glonass)
+        self.assertNotIn("uSat", sky)
+        stronger = {**gps[0], "ss": 41}
+        self.report("SKY", 20, satellites=[stronger])
+        self.assertEqual(self.snapshot(20)["SKY"]["satellites"], [stronger, gps[1]] + glonass)
+        self.assertEqual(self.snapshot(31)["SKY"]["satellites"], [stronger] + glonass)
+        self.assertEqual(self.snapshot(32)["SKY"]["satellites"], [stronger])
+        self.assertNotIn("SKY", self.snapshot(51))
 
     def test_zero_visible_clears_detail(self):
         self.report("SKY", 0, satellites=[{"PRN": 1}])
