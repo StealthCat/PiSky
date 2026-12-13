@@ -10,7 +10,8 @@ function satellites(sky) {
   for (const s of sky?.satellites || []) {
     const name = number(s.gnssid) && number(s.svid)
       ? (names[s.gnssid] || 'GNSS ' + s.gnssid) + ' ' + s.svid : 'PRN ' + (s.PRN ?? '?');
-    const record = grouped.get(name) || {name,used:false};
+    const system = number(s.gnssid) && number(s.svid) ? s.gnssid : Markers.fromPRN(s.PRN);
+    const record = grouped.get(name) || {name,system,number:name.split(' ').pop(),used:false};
     record.used ||= s.used === true;
     if (number(s.az) && number(s.el) && s.az >= 0 && s.az <= 360 && s.el >= 0 && s.el <= 90) {
       record.az = s.az; record.el = s.el;
@@ -45,8 +46,8 @@ function draw(id, sats, angled) {
     const a=radians(s.az), h=radians(s.el), r=angled?Math.cos(h):1-s.el/90;
     const p=project(r*Math.sin(a),r*Math.cos(a),Math.sin(h));
     if (angled) line(center,p,'#4aab91');
-    dot(p,s.used?4.8:4,s.used?'#77edc2':'#b7cad6',s.used);
-    if(!angled){ctx.textAlign='left';ctx.fillStyle='#dce9ed';ctx.fillText(s.name,p[0]+7,p[1]-4);}
+    Markers.draw(ctx,p[0],p[1],4.6,s.system,s.used);
+    if(!angled){ctx.textAlign='left';ctx.fillStyle='#dce9ed';ctx.fillText(s.number,p[0]+7,p[1]-4);}
   }
   if(angled){dot(center,5,'#ffbd7e',true);ctx.fillStyle='#ffbd7e';ctx.textAlign='center';ctx.fillText('Receiver',center[0],center[1]+19);}
 }
@@ -75,9 +76,16 @@ function render() {
     for(const text of [v.name,fmt(v.az,'°'),fmt(v.el,'°'),fmt(v.ss,' dB-Hz',1),v.used?'Used':'—']){
       row.insertCell().textContent=text;
     }
+    row.cells[0].prepend(Markers.icon(v.system,v.used));
     return row;
   });
   el('rows').replaceChildren(...rows);
+  const present=[...new Set(sats.map(v=>Markers.systems[v.system]?v.system:99))].sort((a,b)=>a-b);
+  el('legend').replaceChildren(...present.map(id=>{
+    const item=document.createElement('span');
+    item.append(Markers.icon(id,true),Markers.style(id).name);
+    return item;
+  }));
 }
 const pageTitle=document.title;
 async function refresh(){

@@ -8,6 +8,9 @@
 [aria-selected=true]{color:#09251e;background:#8ee5c5}
 [role=tabpanel]{margin-top:18px}
 #host{margin-left:.45em;font-weight:400;color:#abc2ca;overflow-wrap:anywhere}
+.marker{width:18px;height:18px;flex:none;vertical-align:-4px;margin-right:7px}
+#legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0 6px;font-size:.9rem}
+#legend span{display:inline-flex;align-items:center}#legend .marker{margin-right:6px}
 #chrony{font-variant-numeric:tabular-nums}
 #chrony strong{overflow-wrap:anywhere;font-size:clamp(1rem,2vw,1.35rem)}
 #chrony .metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -29,7 +32,7 @@ dt{font-size:.87rem;color:#abc2ca}dd{margin:3px 0 0}
 <div id="gps" role="tabpanel" aria-labelledby="gps-tab" tabindex="0">
 <div class="bar"><span id="status" role="status">Connecting…</span><label>Receiver <select id="device" aria-label="Receiver"></select></label></div>
 <div class="metrics"><article><small>Position fix</small><strong id="fix">—</strong></article><article><small>Used / reported</small><strong id="count">—</strong></article><article><small>Position DOP</small><strong id="dop">—</strong></article><article><small>Horizontal DOP</small><strong id="hdop">—</strong></article></div>
-<div class="plots"><section><h2>Satellite sky</h2><p>North up · horizon at rim · zenith at center</p><canvas id="sky" class="chart" aria-label="Satellite sky plot. Directions are listed in the table."></canvas><small>Filled green marks are used in the fix. Open marks are in view.</small></section>
+<div class="plots"><section><h2>Satellite sky</h2><p>North up · horizon at rim · zenith at center</p><canvas id="sky" class="chart" aria-label="Satellite sky plot. Directions are listed in the table."></canvas><div id="legend" aria-label="Satellite systems"></div><small>Filled marks are used in the fix. Open marks are in view.</small></section>
 <section><h2>Fix geometry</h2><p>Local horizon viewed from above and to the south</p><canvas id="geometry" class="chart" aria-label="Directions from receiver to satellites used in the solution"></canvas><small>Rays show the directions used in the solution. Lengths are normalized. A lower position DOP indicates better geometry.</small></section></div>
 <section style="margin-bottom:18px">
 <h2>Ground observer</h2><p>360° sky panorama · zenith at center · horizon at rim · north up, east left</p>
@@ -55,4 +58,4 @@ dt{font-size:.87rem;color:#abc2ca}dd{margin:3px 0 0}
 </section>
 <section><h2>Clock tracking</h2><dl id="tracking"></dl></section>
 </div></div>
-<script src="observer.js"></script><script src="chrony.js"></script><script src="app.js"></script></html>
+<script src="markers.js"></script><script src="observer.js"></script><script src="chrony.js"></script><script src="app.js"></script></html>
