@@ -37,6 +37,12 @@ const Chrony = (() => {
     return row;
   }
 
+  // Smallest error first. Sources without a measurement go last, in Chrony's order.
+  function byError(sources) {
+    const rank = source => Number.isFinite(source.error) ? Math.abs(source.error) : Infinity;
+    return [...sources].sort((a, b) => rank(a) === rank(b) ? 0 : rank(a) - rank(b));
+  }
+
   function render(report, error) {
     const status = get('clock-status');
     const problem = error || report?.error || (!report && 'Waiting for a Chrony report');
@@ -55,7 +61,7 @@ const Chrony = (() => {
     get('stratum').textContent = report.stratum;
     get('correction').textContent = duration(report.correction);
     get('rms').textContent = duration(report.rms);
-    syncRows(get('source-rows'), report.sources.map(sourceRow));
+    syncRows(get('source-rows'), byError(report.sources).map(sourceRow));
     get('empty-sources').hidden = report.sources.length > 0;
     const reference = report.referenceTime > 0
       ? new Date(report.referenceTime*1000).toISOString().replace('T',' ').replace('Z',' UTC') : '—';
@@ -76,5 +82,6 @@ const Chrony = (() => {
       return pair;
     }));
   }
-  return {render};
+  return {render, byError};
 })();
+if (typeof module !== 'undefined') module.exports = Chrony;
