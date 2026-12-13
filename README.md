@@ -1,86 +1,126 @@
-# Pi Sky
+# PiSky
 
-Live, local GNSS dashboard for a Raspberry Pi running gpsd. Requires Python 3, systemd and nginx, lighttpd or Apache. The collector connects to the existing gpsd at 127.0.0.1:2947 alongside gpsmon. PiSky is the default nginx site on HTTP port 80 over IPv4 and IPv6. Any client with access to that port can see receiver coordinates.
+**See which satellites your Raspberry Pi uses for a fix and which clock it trusts for time.**
+
+PiSky is a self-hosted dashboard for **gpsd** and **Chrony**. Follow live GNSS signals, look up through a 360° sky map, and check whether your Pi is synchronized to PPS or a network time server. All three views run locally.
+
+[Install](#install-on-raspberry-pi-os-or-ubuntu) · [Explore the sky](#ground-observer) · [Check the clock](#chrony) · [Configure](#configuration) · [Troubleshoot](#troubleshooting)
+
+![PiSky GPS dashboard showing 17 of 22 satellites in a 3D fix, with a sky plot and a view of the geometry](docs/screenshots/gps.png)
+
+*Screenshots show the PiSky interface with simulated receiver and timing data. Select an image to view it at full size.*
+
+## Reading the GPS view
+
+In the example above, the receiver reports **22 satellites** and uses **17**. The filled markers on the left identify those 17 satellites. The rays on the right show how widely their directions are spread across the sky.
+
+| Display | What to look for |
+| --- | --- |
+| **Satellite sky** | North is up. The rim is the horizon, the rings mark 30° and 60° of elevation, and the center is directly overhead. Shape and color identify each satellite system. |
+| **Fix geometry** | A broad spread generally gives better geometry. Each ray represents a direction from the receiver. All rays have equal length. |
+| **Position and horizontal DOP** | Lower values mean the geometry contributes less uncertainty to the position or horizontal fix. Both values are unitless. |
+| **Satellites** | Compare azimuth, elevation and the strongest reported C/N₀ for each satellite. A satellite without a valid direction can still appear in the table. |
+
+### Ground observer
+
+Imagine standing at the antenna and looking straight up. **East is on your left** in this view. Use the stars to orient yourself, then compare the satellite markers with the parts of the sky your antenna can see.
+
+<p align="center">
+  <a href="docs/screenshots/observer.png"><img src="docs/screenshots/observer.png" width="650" alt="Ground observer panorama with the zenith at center, satellite markers, Polaris, Cygnus and the Big Dipper"></a>
+</p>
+
+<details>
+<summary>How the offline star chart works</summary>
+
+PiSky uses the selected receiver’s position and UTC time. It labels the fallback when it uses the browser clock. Expand **Stars and constellations in view** below the plot for a list of visible objects.
+
+The chart uses rounded J2000 coordinates and approximate mean sidereal time. It shows the geometric sky even in daylight and omits precession, atmospheric refraction, weather and local obstructions.
+
+References include the [Bright Star Catalog](https://catalog.data.gov/dataset/bright-star-catalog) and the [US Naval Observatory’s sidereal time guide](https://aa.usno.navy.mil/faq/GAST).
+
+</details>
+
+### Chrony
+
+Open **Chrony** or bookmark the dashboard URL with `#chrony` appended. Start with **Selected source**. In this example, PPS disciplines the clock while GPS supplies a separate reference that is marked unselectable.
+
+![Chrony showing a synchronized stratum 1 clock, selected PPS source, reach history, offsets and tracking details](docs/screenshots/chrony.png)
+
+- **Source selection** follows the `*` in `chronyc sources`. PiSky sorts rows by estimated error, smallest first. The selected row can appear anywhere in the table.
+- **Reach** records the last eight polls in octal. `377` means eight successful replies. The newest result is on the right.
+- **Unselectable** identifies a source PiSky recognizes as configured with `noselect`. For **Unusable**, check the source’s reach and last sample before drawing conclusions.
+- **Names** come from the Pi’s resolver, including local hosts entries. Addresses can appear while lookups are pending or unavailable. Reference clocks keep labels such as GPS and PPS.
 
 ## Install on Raspberry Pi OS or Ubuntu
 
-On the Pi, clone the repository using an account with access and run the installer. It disables the packaged nginx welcome-site symlink and checks the configuration before reloading nginx.
+Start with a working **gpsd** receiver on `127.0.0.1:2947`, Python 3, systemd and one supported web server. Run `gpspipe -w` if available and look for `SKY` and `TPV` reports. Press Ctrl+C to exit. Chrony is optional. GPS monitoring works independently.
 
-```sh
-sudo apt install git nginx python3
+> [!IMPORTANT]
+> Anyone who can reach the dashboard or its `state.json` endpoint can read receiver coordinates and time-source addresses. Keep both on a trusted network or protect them with access controls.
+
+### 1. Get PiSky
+
+Use an account with repository access. If your Pi already serves a website, keep its current web server.
+
+```bash
+sudo apt update
+sudo apt install git python3
 git clone https://github.com/StealthCat/PiSky.git
 cd PiSky
-sudo ./install.sh
 ```
 
-Open `http://<pi-hostname>/` or use the Pi's LAN IP address. To update, run `git pull --ff-only && sudo ./install.sh` from the checkout.
+### 2. Choose one installation
 
-### Install under a path on an existing nginx server
+| Host | Command | Open on the Pi’s hostname or IP |
+| --- | --- | --- |
+| Dedicated nginx host | `sudo ./install.sh --server nginx` | `/` |
+| Existing nginx site | `sudo ./install.sh --server nginx --path /pisky` | `/pisky/` after the step below |
+| lighttpd, including PiAware | `sudo ./install.sh --server lighttpd` | `/pisky/` |
+| Apache | `sudo ./install.sh --server apache2` | `/pisky/` |
 
-To add PiSky to a server that already uses nginx for something else, such as PiAware, pass a path:
+**Dedicated host** — Install nginx first with `sudo apt install nginx`. This mode makes PiSky the default HTTP site on port 80 for IPv4 and IPv6 and disables the packaged nginx welcome-site symlink.
 
-```sh
-sudo ./install.sh --path /pisky
-```
-
-This mode leaves the existing sites, the `/` URI and the nginx welcome site untouched. It writes the PiSky locations to `/etc/nginx/snippets/pi-sky.conf` and does not reload nginx on the first run. Add this line inside the `server { }` block of the existing site, once:
+**Existing nginx site** — Add this line once inside the intended `server { }` block, then run `sudo nginx -t && sudo systemctl reload nginx`.
 
 ```nginx
 include snippets/pi-sky.conf;
 ```
 
-Then run `sudo nginx -t && sudo systemctl reload nginx` and open `http://<pi-hostname>/pisky/`. Later runs with `--path` detect the include, check the configuration and reload nginx themselves. Rerun with a different path to move PiSky.
+**lighttpd and Apache** — The installer uses Debian’s `conf-available` and `conf-enabled` layout, checks the configuration, then restarts lighttpd or reloads Apache. Add `--path /another/path` to choose a different location.
 
-### Install on an existing lighttpd server
+### 3. Verify the installation
 
-On a server that uses lighttpd, such as a stock PiAware image, run:
+Open the path above in a browser, for example `http://your-pi.local/pisky/`. Check for **Receiving sky reports**. If you use Chrony, compare the selected source with the starred row from `chronyc sources -v`.
 
-```sh
-sudo ./install.sh --server lighttpd
+## Configuration
+
+The receiver selector lists all reported devices by default. To pin one receiver or adjust how long satellites remain listed between split reports, edit `/etc/default/pi-sky` with `sudoedit`. Include only the settings you need.
+
+```ini
+# Use the exact device path reported by gpsd
+GPSD_DEVICE=/dev/ttyAMA0
+
+# Seconds to retain individual satellites between partial SKY reports
+SATELLITE_HOLD=30
 ```
 
-PiSky is then at `http://<pi-hostname>/pisky/`. Add `--path /other` to choose another path. The installer writes `/etc/lighttpd/conf-available/88-pi-sky.conf`, enables it, checks the configuration and restarts lighttpd, with no manual step. The existing site and its `/` URI stay as they are. The installer picks lighttpd by itself when nginx is not installed, and expects the Debian layout under `/etc/lighttpd`.
+Run `sudo systemctl restart pi-sky` after editing. A report of zero visible satellites clears the list immediately. Whole SKY and TPV reports expire independently after 20 seconds.
 
-### Install on an existing Apache server
+### How data reaches the browser
 
-On a server that uses Apache, run:
+The [Python collector](collector.py) connects to gpsd alongside other clients such as gpsmon. The [timing module](timing.py) reads local Chrony tracking and source reports every five seconds. The web server exposes the snapshot from `/run/pi-sky` as `state.json`. The browser requests it about every 1.5 seconds.
 
-```sh
-sudo ./install.sh --server apache2
-```
+### Updating
 
-PiSky is then at `http://<pi-hostname>/pisky/`, or at the path given with `--path`. The installer writes `/etc/apache2/conf-available/pi-sky.conf`, enables it, checks the configuration and reloads Apache, with no manual step. The existing sites and their `/` URI stay as they are, and no Apache modules are switched on. The installer picks Apache by itself when neither nginx nor lighttpd is installed, and expects the Debian layout under `/etc/apache2`.
+From the checkout, run `git pull --ff-only`, then repeat **the same installer command** you chose above, including your server and path flags. Existing nginx snippet includes are detected on subsequent runs.
 
-The browser tab title starts with the Pi's short host name in title case, such as `Piaware · PiSky`, so several servers are easy to tell apart. The same name appears to the right of the page heading.
+## Troubleshooting
 
-Each satellite system has its own colour and outline in the plots and the table: GPS is a blue circle, GLONASS an orange square, Galileo a teal triangle, BeiDou a yellow diamond, SBAS a pink plus and QZSS a violet inverted triangle. A legend under the sky plot lists the systems in view. Filled marks are used in the fix. When satellites sit close together, their labels move to a free side of the mark, or further out on a thin leader line, so every label stays readable.
-
-Receivers that track many satellites often split the sky across several reports. PiSky keeps each satellite listed until it has gone unreported for 30 seconds, so the list stays steady. To change the hold time, set SATELLITE_HOLD to a number of seconds in /etc/default/pi-sky and restart pi-sky. A report of zero visible satellites clears the list at once.
-
-Multiple receivers appear in the selector. To restrict collection, set GPSD_DEVICE=/dev/ttyAMA0 (or the exact gpsd-reported path) in /etc/default/pi-sky and restart pi-sky.
-
-## GPS and Chrony tabs
-
-GPS opens by default. Use `#chrony` to bookmark the timing view. PiSky reads local `chronyc -n -c tracking` and `chronyc -n -c sources` reports every five seconds. The Chrony tab requires the chronyc executable and a local chronyd that permits monitoring by the service user. GPS continues independently when Chrony is unavailable.
-
-The selected source corresponds to the star in `chronyc sources`. Tracking supplies synchronization status and the system stratum. Reach shows the octal register with eight poll results, newest on the right. Green bars indicate valid replies. The poll column shows elapsed time per poll. The source table is sorted by error, smallest first, and sources without a measurement come last. Reference time uses UTC. Source addresses are visible to dashboard users.
-
-The selected source and source table use the Pi's local reverse resolver, including `/etc/hosts` and DNS according to the host's lookup order. IPv4 and IPv6 addresses appear while a lookup is pending or unavailable. Successful lookups refresh after five minutes and failed lookups retry after one minute. Reference clocks keep their Chrony labels, such as PPS and GPS.
-
-A source that Chrony's configuration marks `noselect` shows the state Unselectable. PiSky reads `/etc/chrony/chrony.conf` or `/etc/chrony.conf`, including `include`, `confdir` and `sourcedir` files, and matches servers by address or configured name and reference clocks by refid. Sources added at runtime with chronyc keep the state that Chrony reports.
-
-## Reading the plots
-
-The outer ring is the horizon. The inner rings are 30° and 60° elevation. The center is directly overhead. Multiple signals from one identified satellite share a marker and the table shows its strongest reported C/N₀. Satellites lacking a valid above-horizon direction appear only in the table.
-
-The oblique view shows unit line-of-sight vectors for satellites flagged as used. Widely separated directions generally yield better geometry. GNSS solves for position and clock offset using pseudoranges. Normal SKY and TPV messages provide the directions and the receiver solution, so this view does not depict measured range spheres. Position and horizontal dilution of precision (DOP) are dimensionless.
-
-## Ground observer view
-
-The panorama shows the entire visible hemisphere at once. The zenith (90° elevation) is at the exact center, the inner rings mark 60° and 30°, and the outer circle is the horizon in every direction. North is at the top and east is on the left, as seen looking up. The chart uses the selected receiver's position and UTC time. When receiver time is missing, it labels the browser-clock fallback. Green squares show satellites, cream points show bright stars and blue lines trace six familiar star patterns. The Big Dipper traces part of Ursa Major. Expand the list below the chart for names in crowded areas.
-
-The star chart is an offline geometric reference, including during daylight. It uses rounded J2000 coordinates and approximate mean sidereal time. It omits precession, refraction, weather, and local obstructions. References: [Bright Star Catalog](https://catalog.data.gov/dataset/bright-star-catalog) and [US Naval Observatory sidereal time](https://aa.usno.navy.mil/faq/GAST).
-
-## Diagnostics
-
-Check `systemctl status pi-sky`, `journalctl -u pi-sky -n 40`, and `curl http://127.0.0.1/state.json`. If connected but waiting for satellites, check for SKY reports using `gpspipe -w`. The collector expires sky and fix reports independently after 20 seconds and reconnects after a gpsd disconnect. Snapshots live in /run. Adjust the expiry in collector.py for unusually slow receivers.
+| Symptom | First check |
+| --- | --- |
+| Collector unavailable or stale | Run `systemctl status pi-sky` and `journalctl -u pi-sky -n 40 --no-pager`. |
+| Waiting for a sky report | Check `gpspipe -w` for fresh `SKY` messages and compare the device path with `GPSD_DEVICE`. |
+| Dashboard loads but data is missing | Open `state.json` under the same URL path as the dashboard. For a shared site, try `/pisky/state.json`. |
+| GPS works but Chrony is empty | Run `chronyc tracking` and `chronyc sources -v` on the Pi. Confirm local chronyd permits monitoring by the service user. |
+| Source names appear as IP addresses | Check `getent hosts <address>` on the Pi. Failed lookups retry after one minute. Successful results refresh after five minutes. |
+| Existing nginx site returns 404 | Check the snippet is inside the correct server block, test with `sudo nginx -t`, then reload nginx. |
