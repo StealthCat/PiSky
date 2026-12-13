@@ -4,7 +4,11 @@ import unittest
 from concurrent.futures import Future
 from unittest.mock import patch
 
-import timing
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "collector"))
+
+import timing  # noqa: E402
 
 
 class TimingTests(unittest.TestCase):

@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
-const {byError} = require('../chrony.js');
+const {byError} = require('../web/chrony.js');
 
 test('time sources are ordered by error with unmeasured sources last', () => {
   const sources = [{name:'far',error:2e-3}, {name:'lost',error:null}, {name:'pps',error:1e-7},

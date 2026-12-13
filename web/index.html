@@ -1,29 +1,7 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>PiSky</title>
-<style>
-*{box-sizing:border-box}body{margin:auto;padding:clamp(16px,4vw,52px);max-width:1380px;background:#0b161c;color:#edf6f6;font:16px/1.5 Inter,system-ui,sans-serif}header,.bar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}h1,h2,p{margin:0}h1{font-size:2rem;letter-spacing:-.04em}h2{font-size:1.15rem}p,small{color:#abc2ca}select{background:#162c34;color:inherit;padding:7px;border:1px solid #41616c;border-radius:5px}.metrics,.plots{display:grid;gap:14px;margin:18px 0}.metrics{grid-template-columns:repeat(4,1fr)}.plots{grid-template-columns:1fr 1fr}article,section{background:#10232b;border:1px solid #28444f;border-radius:12px;padding:18px}strong{display:block;font-size:1.5rem}.chart{width:100%;display:block;aspect-ratio:420/320}.table{overflow-x:auto}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:8px;border-bottom:1px solid #28444f;white-space:nowrap}th{color:#acc4cb;font-size:.85em}#status{color:#8ee5c5}footer{margin-top:14px;color:#adc5cc}@media(max-width:720px){.metrics{grid-template-columns:1fr 1fr}.plots{grid-template-columns:1fr}}
-[role=tablist]{display:flex;gap:4px;padding:4px;background:#071118;border-radius:10px}
-[role=tab]{font:inherit;font-weight:600;cursor:pointer;background:transparent;color:#abc2ca;border:0;border-radius:7px;padding:8px 22px}
-[aria-selected=true]{color:#09251e;background:#8ee5c5}
-[role=tabpanel]{margin-top:18px}
-#host{margin-left:.45em;font-weight:400;color:#abc2ca;overflow-wrap:anywhere}
-.marker{width:18px;height:18px;flex:none;vertical-align:-4px;margin-right:7px}
-#legend{display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0 6px;font-size:.9rem}
-#legend span{display:inline-flex;align-items:center}#legend .marker{margin-right:6px}
-#chrony{font-variant-numeric:tabular-nums}
-#chrony strong{overflow-wrap:anywhere;font-size:clamp(1rem,2vw,1.35rem)}
-#chrony .metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
-#chrony section+section{margin-top:18px}
-#chrony dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:16px;margin-bottom:0}
-dt{font-size:.87rem;color:#abc2ca}dd{margin:3px 0 0}
-.selected{background:#173b37;color:#9af5d3}
-.reach{display:inline-flex;gap:3px;margin-left:8px}
-.reach i{width:6px;height:11px;border-radius:2px;background:#48616a}
-.reach .hit{background:#77edc2}
-#clock-status{color:#ffca91}#clock-status.synced{color:#8ee5c5}
-@media(max-width:760px){#chrony .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
-</style>
+<link rel="stylesheet" href="style.css">
 <header><h1>PiSky <span id="host"></span></h1>
 <div role="tablist" aria-label="Monitor">
 <button role="tab" id="gps-tab" aria-controls="gps" aria-selected="true">GPS</button>

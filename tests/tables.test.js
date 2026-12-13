@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
-const {syncRows} = require('../tables.js');
+const {syncRows} = require('../web/tables.js');
 
 // The few DOM members that syncRows uses.
 const cell = text => ({
