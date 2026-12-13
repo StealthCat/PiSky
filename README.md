@@ -1,6 +1,6 @@
 # Pi Sky
 
-Live, local GNSS dashboard for a Raspberry Pi running gpsd. Requires Python 3, systemd and nginx or lighttpd. The collector connects to the existing gpsd at 127.0.0.1:2947 alongside gpsmon. PiSky is the default nginx site on HTTP port 80 over IPv4 and IPv6. Any client with access to that port can see receiver coordinates.
+Live, local GNSS dashboard for a Raspberry Pi running gpsd. Requires Python 3, systemd and nginx, lighttpd or Apache. The collector connects to the existing gpsd at 127.0.0.1:2947 alongside gpsmon. PiSky is the default nginx site on HTTP port 80 over IPv4 and IPv6. Any client with access to that port can see receiver coordinates.
 
 ## Install on Raspberry Pi OS or Ubuntu
 
@@ -40,6 +40,16 @@ sudo ./install.sh --server lighttpd
 ```
 
 PiSky is then at `http://<pi-hostname>/pisky/`. Add `--path /other` to choose another path. The installer writes `/etc/lighttpd/conf-available/88-pi-sky.conf`, enables it, checks the configuration and restarts lighttpd, with no manual step. The existing site and its `/` URI stay as they are. The installer picks lighttpd by itself when nginx is not installed, and expects the Debian layout under `/etc/lighttpd`.
+
+### Install on an existing Apache server
+
+On a server that uses Apache, run:
+
+```sh
+sudo ./install.sh --server apache2
+```
+
+PiSky is then at `http://<pi-hostname>/pisky/`, or at the path given with `--path`. The installer writes `/etc/apache2/conf-available/pi-sky.conf`, enables it, checks the configuration and reloads Apache, with no manual step. The existing sites and their `/` URI stay as they are, and no Apache modules are switched on. The installer picks Apache by itself when neither nginx nor lighttpd is installed, and expects the Debian layout under `/etc/apache2`.
 
 The browser tab title starts with the Pi's short host name in title case, such as `Piaware · PiSky`, so several servers are easy to tell apart. The same name appears to the right of the page heading.
 

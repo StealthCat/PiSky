@@ -76,4 +76,18 @@ jobs:
           grep -i '^Last-Modified:' /tmp/headers
           curl -fsS -o /dev/null -w '%{redirect_url}' http://127.0.0.1/tools/pi.sky | grep -Fx 'http://127.0.0.1/tools/pi.sky/'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/pisky/)" = 404
-          if sudo ./install.sh --server apache; then exit 1; fi
+          if sudo ./install.sh --server caddy; then exit 1; fi
+      - name: Install on Apache
+        run: |
+          sudo systemctl stop lighttpd
+          sudo apt-get install -y apache2
+          sudo systemctl restart apache2
+          sudo ./install.sh --server apache | grep -F 'served at /pisky/'
+          sudo ./install.sh --server apache2 --path /tools/pi.sky
+          systemctl is-active apache2 pi-sky
+          curl --retry 5 --retry-all-errors -fsS http://127.0.0.1/tools/pi.sky/ | cmp index.html -
+          curl -fsS http://127.0.0.1/tools/pi.sky/chrony.js | cmp chrony.js -
+          curl -fsS -D /tmp/headers http://127.0.0.1/tools/pi.sky/state.json | python3 -c 'import json,sys; assert "chrony" in json.load(sys.stdin)'
+          grep -i '^Last-Modified:' /tmp/headers
+          curl -fsS -o /dev/null -w '%{redirect_url}' http://127.0.0.1/tools/pi.sky | grep -Fx 'http://127.0.0.1/tools/pi.sky/'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/pisky/)" = 404

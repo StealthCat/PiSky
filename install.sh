@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 path=
 server=
 usage() {
-    echo "Usage: sudo sh install.sh [--path /pisky] [--server nginx|lighttpd]" >&2
+    echo "Usage: sudo sh install.sh [--path /pisky] [--server nginx|lighttpd|apache2]" >&2
     exit 2
 }
 while [ $# -gt 0 ]; do
@@ -20,12 +20,16 @@ done
 if [ -z "$server" ]; then
     if command -v nginx >/dev/null; then server=nginx
     elif command -v lighttpd >/dev/null; then server=lighttpd
-    else echo "Install nginx or lighttpd first." >&2; exit 1
+    elif command -v apache2 >/dev/null; then server=apache2
+    else echo "Install nginx, lighttpd or apache2 first." >&2; exit 1
     fi
 fi
 case "$server" in
+    apache) server=apache2 ;;
+esac
+case "$server" in
     nginx) ;;
-    lighttpd) if [ -z "${set_path-}" ]; then path=/pisky; set_path=yes; fi ;;
+    lighttpd|apache2) if [ -z "${set_path-}" ]; then path=/pisky; set_path=yes; fi ;;
     *) usage ;;
 esac
 if [ -n "${set_path-}" ]; then
@@ -47,12 +51,21 @@ install -d /opt/pi-sky/www
 install -m 644 collector.py timing.py /opt/pi-sky/
 install -m 644 index.html app.js observer.js chrony.js markers.js tables.js /opt/pi-sky/www/
 install -m 644 pi-sky.service /etc/systemd/system/
-if [ "$server" = lighttpd ]; then
-    # Add PiSky to the existing lighttpd site as its own configuration file.
-    available=/etc/lighttpd/conf-available/88-pi-sky.conf
-    enabled=/etc/lighttpd/conf-enabled/88-pi-sky.conf
-    if [ ! -d /etc/lighttpd/conf-available ] || [ ! -d /etc/lighttpd/conf-enabled ]; then
-        echo "Expected the Debian lighttpd layout under /etc/lighttpd." >&2
+if [ "$server" != nginx ]; then
+    # Add PiSky to the existing site as its own configuration file.
+    if [ "$server" = lighttpd ]; then
+        folder=/etc/lighttpd name=88-pi-sky.conf
+        check() { lighttpd -tt -f /etc/lighttpd/lighttpd.conf; }
+        apply() { systemctl restart lighttpd; }
+    else
+        folder=/etc/apache2 name=pi-sky.conf
+        check() { apache2ctl configtest; }
+        apply() { systemctl reload-or-restart apache2; }
+    fi
+    available=$folder/conf-available/$name
+    enabled=$folder/conf-enabled/$name
+    if [ ! -d "$folder/conf-available" ] || [ ! -d "$folder/conf-enabled" ]; then
+        echo "Expected the Debian $server layout under $folder." >&2
         exit 1
     fi
     backup=$(mktemp -d)
@@ -60,24 +73,24 @@ if [ "$server" = lighttpd ]; then
     if [ -f "$available" ]; then cp -p "$available" "$backup/previous"; fi
     was_enabled=no
     if [ -L "$enabled" ]; then was_enabled=yes; fi
-    restore_lighttpd() {
+    restore_config() {
         if [ -f "$backup/previous" ]; then cp -p "$backup/previous" "$available"; else rm -f "$available"; fi
         if [ "$was_enabled" = no ]; then rm -f "$enabled"; fi
     }
     pattern=$(printf '%s\n' "$path" | sed 's/\./\\\\./g')
-    sed "s|@PATH@|$path|g; s|@PATTERN@|$pattern|g" lighttpd-path.conf > "$available"
+    sed "s|@PATH@|$path|g; s|@PATTERN@|$pattern|g" "$server-path.conf" > "$available"
     chmod 644 "$available"
-    ln -sf ../conf-available/88-pi-sky.conf "$enabled"
-    if ! lighttpd -tt -f /etc/lighttpd/lighttpd.conf; then
-        restore_lighttpd
+    ln -sf "../conf-available/$name" "$enabled"
+    if ! check; then
+        restore_config
         exit 1
     fi
     systemctl daemon-reload
     systemctl enable pi-sky
     systemctl restart pi-sky
-    if ! systemctl restart lighttpd; then
-        restore_lighttpd
-        systemctl restart lighttpd || true
+    if ! apply; then
+        restore_config
+        apply || true
         exit 1
     fi
     echo "Pi Sky is served at $path/"
