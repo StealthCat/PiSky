@@ -45,7 +45,7 @@ if ! command -v "$server" >/dev/null; then
 fi
 install -d /opt/pi-sky/www
 install -m 644 collector.py timing.py /opt/pi-sky/
-install -m 644 index.html app.js observer.js chrony.js markers.js /opt/pi-sky/www/
+install -m 644 index.html app.js observer.js chrony.js markers.js tables.js /opt/pi-sky/www/
 install -m 644 pi-sky.service /etc/systemd/system/
 if [ "$server" = lighttpd ]; then
     # Add PiSky to the existing lighttpd site as its own configuration file.

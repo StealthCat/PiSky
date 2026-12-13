@@ -79,7 +79,7 @@ function render() {
     row.cells[0].prepend(Markers.icon(v.system,v.used));
     return row;
   });
-  el('rows').replaceChildren(...rows);
+  syncRows(el('rows'),rows);
   const present=[...new Set(sats.map(v=>Markers.systems[v.system]?v.system:99))].sort((a,b)=>a-b);
   el('legend').replaceChildren(...present.map(id=>{
     const item=document.createElement('span');
