@@ -43,6 +43,59 @@ const Markers = (() => {
     context.lineWidth = 1;
   }
 
+  // Places one text label beside each mark. A label that would cover another
+  // label or mark moves to a free side, then further out on a leader line.
+  const sides = [[1,-1],[1,1],[-1,-1],[-1,1],[1,0],[-1,0],[0,-1],[0,1]];
+  function placeLabels(marks, {width, height, avoid = [], first = 0, radius = 4.6, line = 12} = {}) {
+    const taken = avoid.map(box => [...box]);
+    for (const {x, y} of marks) taken.push([x - radius, y - radius, x + radius, y + radius]);
+    const overlap = ([l, t, r, b], [L, T, R, B]) =>
+      Math.max(0, Math.min(r, R) + 1 - Math.max(l, L)) * Math.max(0, Math.min(b, B) + 1 - Math.max(t, T));
+    const order = [...sides.slice(first), ...sides.slice(0, first)];
+    return marks.map(mark => {
+      let best = null;
+      search: for (let ring = 0; ring < 4; ring++) {
+        const gap = radius + 2 + ring * 11;
+        for (const [sx, sy] of order) {
+          const cx = mark.x + sx * (gap + mark.width / 2);
+          const cy = mark.y + sy * ((sx ? gap - 3 : gap) + line / 2);
+          const box = [cx - mark.width / 2, cy - line / 2, cx + mark.width / 2, cy + line / 2];
+          let cost = ring;
+          for (const other of taken) cost += overlap(box, other);
+          // A label that sits nearer to another mark than to its own reads as that mark's.
+          const reach = ({x, y}) => Math.hypot(Math.max(box[0] - x, 0, x - box[2]), Math.max(box[1] - y, 0, y - box[3]));
+          const own = reach(mark);
+          for (const other of marks) if (other !== mark && (other.x !== mark.x || other.y !== mark.y) && reach(other) <= own + 2) cost += 40;
+          if (box[0] < 2 || box[1] < 2 || box[2] > width - 2 || box[3] > height - 2) cost += 1e6;
+          if (!best || cost < best.cost) best = {box, cost, ring};
+          if (cost === ring) break search;
+        }
+      }
+      taken.push(best.box);
+      const [l, t, r, b] = best.box;
+      // The leader runs from the mark to the nearest point of the label.
+      const end = [Math.min(r, Math.max(l, mark.x)), Math.min(b, Math.max(t, mark.y))];
+      return {x: l, y: b - 2, box: best.box, leader: best.ring ? [[mark.x, mark.y], end] : null};
+    });
+  }
+
+  function drawLabels(context, marks, color, options) {
+    for (const mark of marks) mark.width = context.measureText(mark.text).width;
+    const placed = placeLabels(marks, options);
+    context.textAlign = 'left';
+    placed.forEach(({x, y, leader}, i) => {
+      if (leader) {
+        const [[ax, ay], [bx, by]] = leader, length = Math.hypot(bx - ax, by - ay) || 1;
+        const start = (options.radius ?? 4.6) + 1.5;
+        context.strokeStyle = '#7d98a1'; context.lineWidth = 0.8; context.beginPath();
+        context.moveTo(ax + (bx - ax) * start / length, ay + (by - ay) * start / length);
+        context.lineTo(bx, by); context.stroke(); context.lineWidth = 1;
+      }
+      context.fillStyle = color; context.fillText(marks[i].text, x, y);
+    });
+    return placed;
+  }
+
   function icon(id, used) {
     const space = 'http://www.w3.org/2000/svg', {color, points} = style(id);
     const svg = document.createElementNS(space, 'svg');
@@ -59,6 +112,6 @@ const Markers = (() => {
     svg.append(shape);
     return svg;
   }
-  return {systems, style, fromPRN, draw, icon};
+  return {systems, style, fromPRN, draw, icon, placeLabels, drawLabels};
 })();
 if (typeof module !== 'undefined') module.exports = Markers;
