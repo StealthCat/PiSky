@@ -39,6 +39,7 @@ const Observer = (() => {
     Scorpius:['Dschubba Alniyat Antares Larawag Xamidimura Zeta2Sco EtaSco Sargas Shaula']
   };
   const rad = Math.PI / 180;
+  const markers = typeof Markers !== 'undefined' ? Markers : require('./markers.js');
   function sidereal(ms, longitude) {
     const days = ms / 86400000 + 2440587.5 - 2451545;
     return ((280.46061837 + 360.98564736629 * days + longitude) % 360) * rad;
@@ -133,12 +134,11 @@ const Observer = (() => {
       if(!Number.isFinite(sat.az) || !Number.isFinite(sat.el)) continue;
       const p=project(direction(sat.az,sat.el));
       if(!p) continue;
-      const [x,y]=p; c.strokeStyle='#77edc2';c.strokeRect(x-3,y-3,6,6);
-      if(sat.used){c.fillStyle='#77edc2';c.fillRect(x-2,y-2,4,4);}
+      const [x,y]=p; markers.draw(c,x,y,4.2,sat.system,sat.used);
       label(sat.name,x+6,y+12,'#96ebcc');
     }
     get('observer-note').textContent = located
-      ? 'Stars in cream · constellation lines in blue · satellites in green · '+new Date(ms).toISOString().slice(11,19)+' UTC ('+(receiverClock?'receiver':'browser clock')+')'
+      ? 'Stars in cream · constellation lines in blue · satellites marked by system · '+new Date(ms).toISOString().slice(11,19)+' UTC ('+(receiverClock?'receiver':'browser clock')+')'
       : 'Waiting for a receiver position to place the stars. Satellite directions appear when available.';
     get('observer-objects').textContent = located
       ? [...outlines,...inView].join(', ') || 'No catalogued stars in this direction.'
