@@ -63,7 +63,7 @@ Multiple receivers appear in the selector. To restrict collection, set GPSD_DEVI
 
 GPS opens by default. Use `#chrony` to bookmark the timing view. PiSky reads local `chronyc -n -c tracking` and `chronyc -n -c sources` reports every five seconds. The Chrony tab requires the chronyc executable and a local chronyd that permits monitoring by the service user. GPS continues independently when Chrony is unavailable.
 
-The selected source corresponds to the star in `chronyc sources`. Tracking supplies synchronization status and the system stratum. Reach shows the octal register with eight poll results, newest on the right. Green bars indicate valid replies. The poll column shows elapsed time per poll. Reference time uses UTC. Source addresses are visible to dashboard users.
+The selected source corresponds to the star in `chronyc sources`. Tracking supplies synchronization status and the system stratum. Reach shows the octal register with eight poll results, newest on the right. Green bars indicate valid replies. The poll column shows elapsed time per poll. The source table is sorted by error, smallest first, and sources without a measurement come last. Reference time uses UTC. Source addresses are visible to dashboard users.
 
 The selected source and source table use the Pi's local reverse resolver, including `/etc/hosts` and DNS according to the host's lookup order. IPv4 and IPv6 addresses appear while a lookup is pending or unavailable. Successful lookups refresh after five minutes and failed lookups retry after one minute. Reference clocks keep their Chrony labels, such as PPS and GPS.
 
