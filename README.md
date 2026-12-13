@@ -94,7 +94,7 @@ Open the path above in a browser, for example `http://your-pi.local/pisky/`. Che
 
 ## Configuration
 
-The receiver selector lists all reported devices by default. To pin one receiver or adjust how long satellites remain listed between split reports, edit `/etc/default/pi-sky` with `sudoedit`. Include only the settings you need.
+The receiver selector lists all reported devices by default. To pin one receiver or adjust how long satellites remain listed between split reports, edit `/etc/default/pi-sky` with `sudoedit`. The installer creates this file from [deploy/pi-sky.default](deploy/pi-sky.default) with every setting commented out, and later runs leave your edits alone. Uncomment only the settings you need.
 
 ```ini
 # Use the exact device path reported by gpsd
@@ -108,11 +108,21 @@ Run `sudo systemctl restart pi-sky` after editing. A report of zero visible sate
 
 ### How data reaches the browser
 
-The [Python collector](collector.py) connects to gpsd alongside other clients such as gpsmon. The [timing module](timing.py) reads local Chrony tracking and source reports every five seconds. The web server exposes the snapshot from `/run/pi-sky` as `state.json`. The browser requests it about every 1.5 seconds.
+The [Python collector](collector/collector.py) connects to gpsd alongside other clients such as gpsmon. The [timing module](collector/timing.py) reads local Chrony tracking and source reports every five seconds. The web server exposes the snapshot from `/run/pi-sky` as `state.json`. The browser requests it about every 1.5 seconds.
 
 ### Updating
 
 From the checkout, run `git pull --ff-only`, then repeat **the same installer command** you chose above, including your server and path flags. Existing nginx snippet includes are detected on subsequent runs.
+
+### Uninstalling
+
+From the checkout, run:
+
+```bash
+sudo ./install.sh --uninstall
+```
+
+This stops the service and removes `/opt/pi-sky`, the systemd unit and the PiSky configuration from nginx, lighttpd and Apache, then reloads the web server. On a dedicated nginx host it switches the packaged welcome site back on. Your settings in `/etc/default/pi-sky` stay in place. If an existing nginx site includes `snippets/pi-sky.conf`, the installer empties that file and asks you to remove the `include` line.
 
 ## Troubleshooting
 
@@ -124,3 +134,19 @@ From the checkout, run `git pull --ff-only`, then repeat **the same installer co
 | GPS works but Chrony is empty | Run `chronyc tracking` and `chronyc sources -v` on the Pi. Confirm local chronyd permits monitoring by the service user. |
 | Source names appear as IP addresses | Check `getent hosts <address>` on the Pi. Failed lookups retry after one minute. Successful results refresh after five minutes. |
 | Existing nginx site returns 404 | Check the snippet is inside the correct server block, test with `sudo nginx -t`, then reload nginx. |
+
+## Development
+
+| Folder | Contents |
+| --- | --- |
+| `web/` | The dashboard page, its stylesheet and scripts. The installer copies every file here to `/opt/pi-sky/www`. |
+| `collector/` | The Python service that writes `state.json`. |
+| `deploy/` | Web server configuration templates, the systemd unit and the sample settings file. |
+| `tests/` | Unit tests and install tests. |
+| `docs/` | Screenshots for this page. |
+
+Run `tests/check.sh` for the unit tests and syntax checks. It needs Python 3 and Node.js and installs nothing. The `tests/install-*.sh` scripts install PiSky on each web server and remove it again. They change the system, so run them only on a throwaway machine. The GitHub workflow runs all of them.
+
+## License
+
+PiSky is free software under the [GNU General Public License, version 3](LICENSE).

@@ -1,0 +1,9 @@
+# Settings for the PiSky collector, installed as /etc/default/pi-sky.
+# Remove the leading "#" from a line to set it, then run:
+#   sudo systemctl restart pi-sky
+
+# Collect from one receiver only. Use the device path exactly as gpsd reports it.
+#GPSD_DEVICE=/dev/ttyAMA0
+
+# Seconds a satellite stays listed after gpsd last reported it.
+#SATELLITE_HOLD=30

@@ -1,10 +1,13 @@
 import json
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-import collector
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "collector"))
+
+import collector  # noqa: E402
 
 
 class PartialReportTests(unittest.TestCase):

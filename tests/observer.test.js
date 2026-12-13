@@ -1,7 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
-const {skyProjection, horizontal, sidereal, draw} = require('../observer.js');
+const {skyProjection, horizontal, sidereal, draw} = require('../web/observer.js');
 const near = (a,b) => assert.ok(Math.abs(a-b)<1e-7, a+' vs '+b);
 
 test('equatorial meridian, eastern horizon and full-sky projection', () => {
@@ -43,7 +43,7 @@ test('observer renders Orion on the meridian and clears stars after fix loss', (
 });
 
 test('labels of overlapping satellites stay clear of each other and of the marks', () => {
-  const {placeLabels} = require('../markers.js');
+  const {placeLabels} = require('../web/markers.js');
   const marks = [[200,150],[200,150],[203,152],[212,149],[196,158],[60,60],[415,10]]
     .map(([x,y]) => ({x,y,width:14}));
   const placed = placeLabels(marks,{width:420,height:320});

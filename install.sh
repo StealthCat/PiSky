@@ -3,9 +3,57 @@ set -eu
 cd "$(dirname "$0")"
 path=
 server=
+uninstall=
 usage() {
     echo "Usage: sudo sh install.sh [--path /pisky] [--server nginx|lighttpd|apache2]" >&2
+    echo "       sudo sh install.sh --uninstall" >&2
     exit 2
+}
+need_root() {
+    if [ "$(id -u)" -ne 0 ]; then
+        echo "Run with sudo sh install.sh" >&2
+        exit 1
+    fi
+}
+nginx_included() { nginx -T 2>/dev/null | grep -Eq '^[[:space:]]*include[[:space:]].*snippets/pi-sky\.conf'; }
+remove_all() {
+    # Remove everything an install may have written, for any of the servers.
+    systemctl disable --now pi-sky 2>/dev/null || true
+    rm -f /etc/systemd/system/pi-sky.service
+    systemctl daemon-reload
+    rm -rf /opt/pi-sky
+    for conf in /etc/lighttpd/conf-enabled/88-pi-sky.conf /etc/lighttpd/conf-available/88-pi-sky.conf; do
+        if [ -e "$conf" ] || [ -L "$conf" ]; then rm -f "$conf"; lighttpd_changed=yes; fi
+    done
+    if [ -n "${lighttpd_changed-}" ] && systemctl -q is-active lighttpd; then systemctl restart lighttpd; fi
+    for conf in /etc/apache2/conf-enabled/pi-sky.conf /etc/apache2/conf-available/pi-sky.conf; do
+        if [ -e "$conf" ] || [ -L "$conf" ]; then rm -f "$conf"; apache_changed=yes; fi
+    done
+    if [ -n "${apache_changed-}" ] && systemctl -q is-active apache2; then systemctl reload-or-restart apache2; fi
+    site=/etc/nginx/conf.d/pi-sky.conf
+    snippet=/etc/nginx/snippets/pi-sky.conf
+    welcome=/etc/nginx/sites-enabled/default
+    if [ -f "$site" ]; then
+        rm -f "$site"
+        nginx_changed=yes
+        # Put back the packaged welcome site that the install switched off, if it still fits.
+        if [ -d /etc/nginx/sites-enabled ] && [ -f /etc/nginx/sites-available/default ] && [ ! -e "$welcome" ] && [ ! -L "$welcome" ]; then
+            ln -s /etc/nginx/sites-available/default "$welcome"
+            if ! nginx -t 2>/dev/null; then rm -f "$welcome"; fi
+        fi
+    fi
+    if [ -f "$snippet" ]; then
+        if command -v nginx >/dev/null && nginx_included; then
+            # An existing site still includes the snippet, so leave an empty one behind.
+            echo "# PiSky was uninstalled. Remove the include of this file, then delete it." > "$snippet"
+            echo "Remove the line 'include snippets/pi-sky.conf;' from your nginx site, then delete $snippet"
+        else
+            rm -f "$snippet"
+        fi
+        nginx_changed=yes
+    fi
+    if [ -n "${nginx_changed-}" ] && systemctl -q is-active nginx && nginx -t; then systemctl reload nginx; fi
+    echo "PiSky is uninstalled. Settings in /etc/default/pi-sky were kept."
 }
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -13,10 +61,17 @@ while [ $# -gt 0 ]; do
         --path) [ $# -gt 1 ] || usage; path=$2; set_path=yes; shift ;;
         --server=*) server=${1#--server=} ;;
         --server) [ $# -gt 1 ] || usage; server=$2; shift ;;
+        --uninstall) uninstall=yes ;;
         *) usage ;;
     esac
     shift
 done
+if [ -n "$uninstall" ]; then
+    if [ -n "${set_path-}" ] || [ -n "$server" ]; then usage; fi
+    need_root
+    remove_all
+    exit 0
+fi
 if [ -z "$server" ]; then
     if command -v nginx >/dev/null; then server=nginx
     elif command -v lighttpd >/dev/null; then server=lighttpd
@@ -39,18 +94,16 @@ if [ -n "${set_path-}" ]; then
         exit 2
     fi
 fi
-if [ "$(id -u)" -ne 0 ]; then
-    echo "Run with sudo sh install.sh" >&2
-    exit 1
-fi
+need_root
 if ! command -v "$server" >/dev/null; then
     echo "$server is not installed." >&2
     exit 1
 fi
 install -d /opt/pi-sky/www
-install -m 644 collector.py timing.py /opt/pi-sky/
-install -m 644 index.html app.js observer.js chrony.js markers.js tables.js /opt/pi-sky/www/
-install -m 644 pi-sky.service /etc/systemd/system/
+install -m 644 collector/*.py /opt/pi-sky/
+install -m 644 web/* /opt/pi-sky/www/
+install -m 644 deploy/pi-sky.service /etc/systemd/system/
+if [ ! -e /etc/default/pi-sky ]; then install -m 644 deploy/pi-sky.default /etc/default/pi-sky; fi
 if [ "$server" != nginx ]; then
     # Add PiSky to the existing site as its own configuration file.
     if [ "$server" = lighttpd ]; then
@@ -78,7 +131,7 @@ if [ "$server" != nginx ]; then
         if [ "$was_enabled" = no ]; then rm -f "$enabled"; fi
     }
     pattern=$(printf '%s\n' "$path" | sed 's/\./\\\\./g')
-    sed "s|@PATH@|$path|g; s|@PATTERN@|$pattern|g" "$server-path.conf" > "$available"
+    sed "s|@PATH@|$path|g; s|@PATTERN@|$pattern|g" "deploy/$server-path.conf" > "$available"
     chmod 644 "$available"
     ln -sf "../conf-available/$name" "$enabled"
     if ! check; then
@@ -93,7 +146,7 @@ if [ "$server" != nginx ]; then
         apply || true
         exit 1
     fi
-    echo "Pi Sky is served at $path/"
+    echo "PiSky is served at $path/"
     exit 0
 fi
 if [ -n "$path" ]; then
@@ -105,11 +158,10 @@ if [ -n "$path" ]; then
     restore_snippet() {
         if [ -f "$backup/previous" ]; then cp -p "$backup/previous" "$snippet"; else rm -f "$snippet"; fi
     }
-    included() { nginx -T 2>/dev/null | grep -Eq '^[[:space:]]*include[[:space:]].*snippets/pi-sky\.conf'; }
     was_included=no
-    if included; then was_included=yes; fi
+    if nginx_included; then was_included=yes; fi
     install -d /etc/nginx/snippets
-    sed "s|@PATH@|$path|g" nginx-path.conf > "$snippet"
+    sed "s|@PATH@|$path|g" deploy/nginx-path.conf > "$snippet"
     chmod 644 "$snippet"
     if [ "$was_included" = yes ] && ! nginx -t; then
         restore_snippet
@@ -123,9 +175,9 @@ if [ -n "$path" ]; then
             restore_snippet
             exit 1
         fi
-        echo "Pi Sky is served at $path/"
+        echo "PiSky is served at $path/"
     else
-        echo "Pi Sky is installed. To serve it at $path/, add this line inside the"
+        echo "PiSky is installed. To serve it at $path/, add this line inside the"
         echo "server { } block of your existing nginx site:"
         echo "    include snippets/pi-sky.conf;"
         echo "Then run: sudo nginx -t && sudo systemctl reload nginx"
@@ -144,7 +196,7 @@ restore_site() {
     if [ -f "$backup/previous" ]; then cp -p "$backup/previous" "$site"; else rm -f "$site"; fi
     if [ -L "$backup/welcome" ]; then mv "$backup/welcome" "$welcome"; fi
 }
-if ! install -m 644 nginx.conf "$site" || ! nginx -t; then
+if ! install -m 644 deploy/nginx-site.conf "$site" || ! nginx -t; then
     restore_site
     exit 1
 fi
@@ -155,3 +207,4 @@ if ! systemctl reload-or-restart nginx; then
     restore_site
     exit 1
 fi
+echo "PiSky is served at /"

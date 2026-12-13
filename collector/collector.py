@@ -1,4 +1,4 @@
-"""Publish gpsd sky and fix reports to a RAM-backed nginx endpoint."""
+"""Publish gpsd sky and fix reports to a RAM-backed web server endpoint."""
 import json
 import os
 from pathlib import Path
