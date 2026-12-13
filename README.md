@@ -43,7 +43,7 @@ PiSky is then at `http://<pi-hostname>/pisky/`. Add `--path /other` to choose an
 
 The browser tab title starts with the Pi's short host name in title case, such as `Piaware · PiSky`, so several servers are easy to tell apart. The same name appears to the right of the page heading.
 
-Each satellite system has its own colour and outline in the plots and the table: GPS is a blue circle, GLONASS an orange square, Galileo a teal triangle, BeiDou a yellow diamond, SBAS a pink plus and QZSS a violet inverted triangle. A legend under the sky plot lists the systems in view. Filled marks are used in the fix.
+Each satellite system has its own colour and outline in the plots and the table: GPS is a blue circle, GLONASS an orange square, Galileo a teal triangle, BeiDou a yellow diamond, SBAS a pink plus and QZSS a violet inverted triangle. A legend under the sky plot lists the systems in view. Filled marks are used in the fix. When satellites sit close together, their labels move to a free side of the mark, or further out on a thin leader line, so every label stays readable.
 
 Receivers that track many satellites often split the sky across several reports. PiSky keeps each satellite listed until it has gone unreported for 30 seconds, so the list stays steady. To change the hold time, set SATELLITE_HOLD to a number of seconds in /etc/default/pi-sky and restart pi-sky. A report of zero visible satellites clears the list at once.
 

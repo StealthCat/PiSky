@@ -41,3 +41,20 @@ test('observer renders Orion on the meridian and clears stars after fix loss', (
   draw({mode:1},[]);
   assert.match(nodes['observer-objects'].textContent,/Waiting/);
 });
+
+test('labels of overlapping satellites stay clear of each other and of the marks', () => {
+  const {placeLabels} = require('../markers.js');
+  const marks = [[200,150],[200,150],[203,152],[212,149],[196,158],[60,60],[415,10]]
+    .map(([x,y]) => ({x,y,width:14}));
+  const placed = placeLabels(marks,{width:420,height:320});
+  const apart = ([l,t,r,b],[L,T,R,B]) => r<L || R<l || b<T || B<t;
+  placed.forEach(({box},i) => {
+    assert.ok(box[0]>=2 && box[1]>=2 && box[2]<=418 && box[3]<=318, 'label '+i+' inside the plot');
+    for(const [j,other] of placed.entries()) if(j>i) assert.ok(apart(box,other.box), i+' covers '+j);
+    for(const {x,y} of marks) assert.ok(apart(box,[x-4.6,y-4.6,x+4.6,y+4.6]), 'label '+i+' covers a mark');
+  });
+  // A satellite with no neighbours keeps its label up and to the right, without a leader.
+  assert.deepEqual(placed[5].box.slice(0,2).map(Math.round),[67,44]);
+  assert.equal(placed[5].leader,null);
+  assert.ok(placed.slice(0,5).some(label => label.leader));
+});

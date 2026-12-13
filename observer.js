@@ -130,13 +130,15 @@ const Observer = (() => {
         if(mag<2.1)label(name==='RigilKentaurus'?'Rigil Kentaurus':name,x+5,y-4,'#e6e1d4');
       }
     }
+    const marks=[];
     for(const sat of satellites){
       if(!Number.isFinite(sat.az) || !Number.isFinite(sat.el)) continue;
       const p=project(direction(sat.az,sat.el));
       if(!p) continue;
       const [x,y]=p; markers.draw(c,x,y,4.2,sat.system,sat.used);
-      label(sat.name,x+6,y+12,'#96ebcc');
+      marks.push({x,y,text:sat.name});
     }
+    markers.drawLabels(c,marks,'#96ebcc',{width:w,height:h,avoid:boxes,first:1,radius:4.2});
     get('observer-note').textContent = located
       ? 'Stars in cream · constellation lines in blue · satellites marked by system · '+new Date(ms).toISOString().slice(11,19)+' UTC ('+(receiverClock?'receiver':'browser clock')+')'
       : 'Waiting for a receiver position to place the stars. Satellite directions appear when available.';

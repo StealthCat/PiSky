@@ -41,14 +41,20 @@ function draw(id, sats, angled) {
   for (const [e,n,label] of [[0,1,'N'],[1,0,'E'],[0,-1,'S'],[-1,0,'W']]) {
     line(center,project(e,n),'#344d56');ctx.fillStyle='#b1c8cf';ctx.fillText(label,...project(e*1.12,n*1.15));
   }
+  const compass=[], marks=[];
+  for (const [e,n,label] of [[0,1,'N'],[1,0,'E'],[0,-1,'S'],[-1,0,'W']]) {
+    const [x,y]=project(e*1.12,n*1.15), half=ctx.measureText(label).width/2;
+    compass.push([x-half,y-10,x+half,y+2]);
+  }
   for (const s of sats) {
     if (!number(s.az) || (angled && !s.used)) continue;
     const a=radians(s.az), h=radians(s.el), r=angled?Math.cos(h):1-s.el/90;
     const p=project(r*Math.sin(a),r*Math.cos(a),Math.sin(h));
     if (angled) line(center,p,'#4aab91');
     Markers.draw(ctx,p[0],p[1],4.6,s.system,s.used);
-    if(!angled){ctx.textAlign='left';ctx.fillStyle='#dce9ed';ctx.fillText(s.number,p[0]+7,p[1]-4);}
+    marks.push({x:p[0],y:p[1],text:s.number});
   }
+  if(!angled) Markers.drawLabels(ctx,marks,'#dce9ed',{width:420,height:320,avoid:compass});
   if(angled){dot(center,5,'#ffbd7e',true);ctx.fillStyle='#ffbd7e';ctx.textAlign='center';ctx.fillText('Receiver',center[0],center[1]+19);}
 }
 function render() {
