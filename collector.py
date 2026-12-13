@@ -11,6 +11,13 @@ import timing
 ROOT = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/pi-sky"))
 DEVICE = os.environ.get("GPSD_DEVICE", "")
 MAX_AGE = 20
+HOLD = float(os.environ.get("SATELLITE_HOLD", 30))
+
+
+def satellite_key(satellite):
+    if "gnssid" in satellite and "svid" in satellite:
+        return "%s:%s:%s" % (satellite["gnssid"], satellite["svid"], satellite.get("sigid"))
+    return "PRN:%s" % satellite.get("PRN")
 
 
 def update_report(devices, device, report, now):
@@ -20,9 +27,18 @@ def update_report(devices, device, report, now):
         fields.clear()
     if kind == "SKY" and report.get("nSat") == 0 and "satellites" not in report:
         report = {**report, "satellites": []}
-    if kind == "SKY" and "satellites" in report:
+    if kind == "SKY" and isinstance(report.get("satellites"), list):
+        # Receivers often split the sky across several reports, so keep each
+        # satellite until it has gone unreported for HOLD seconds.
         fields.pop("uSat", None)
         fields.pop("nSat", None)
+        listed = [entry for entry in report["satellites"] if isinstance(entry, dict)]
+        seen = fields.get("satellites", (now, {}))[1] if listed else {}
+        for entry in listed:
+            seen[satellite_key(entry)] = (now, entry)
+        report = {key: value for key, value in report.items()
+                  if key not in ("satellites", "uSat", "nSat")}
+        fields["satellites"] = (now, seen)
     for key, value in report.items():
         fields[key] = (now, value)
 
@@ -34,7 +50,15 @@ def publish(devices, connected):
         current = {}
         for kind, fields in reports.items():
             fresh = {key: value for key, (when, value) in fields.items()
-                     if now - when <= MAX_AGE}
+                     if now - when <= MAX_AGE and key != "satellites"}
+            when, seen = fields.get("satellites", (now, None))
+            if kind == "SKY" and seen is not None:
+                for key in [key for key, (last, _) in seen.items() if now - last > HOLD]:
+                    del seen[key]
+                if seen or now - when <= MAX_AGE:
+                    fresh["satellites"] = [entry for _, entry in seen.values()]
+                else:
+                    del fields["satellites"]
             if fresh:
                 current[kind] = fresh
         if current:
