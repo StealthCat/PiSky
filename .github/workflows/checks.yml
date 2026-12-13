@@ -16,7 +16,8 @@ jobs:
           node --check app.js
           node --check chrony.js
           node --check markers.js
-          node --test tests/observer.test.js
+          node --check tables.js
+          node --test tests/observer.test.js tests/tables.test.js
           sh -n install.sh
       - name: Install and exercise default site
         run: |
@@ -30,6 +31,7 @@ jobs:
           curl -fsS http://127.0.0.1/observer.js | cmp observer.js -
           curl -fsS http://127.0.0.1/chrony.js | cmp chrony.js -
           curl -fsS http://127.0.0.1/markers.js | cmp markers.js -
+          curl -fsS http://127.0.0.1/tables.js | cmp tables.js -
           python3 - <<'PY'
           import json, time, urllib.request
           for attempt in range(20):

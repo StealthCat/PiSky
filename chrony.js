@@ -55,7 +55,7 @@ const Chrony = (() => {
     get('stratum').textContent = report.stratum;
     get('correction').textContent = duration(report.correction);
     get('rms').textContent = duration(report.rms);
-    get('source-rows').replaceChildren(...report.sources.map(sourceRow));
+    syncRows(get('source-rows'), report.sources.map(sourceRow));
     get('empty-sources').hidden = report.sources.length > 0;
     const reference = report.referenceTime > 0
       ? new Date(report.referenceTime*1000).toISOString().replace('T',' ').replace('Z',' UTC') : '—';
