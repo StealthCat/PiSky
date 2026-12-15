@@ -1,5 +1,6 @@
 """Publish gpsd sky and fix reports to a RAM-backed web server endpoint."""
 import json
+import math
 import os
 from pathlib import Path
 import socket
@@ -11,7 +12,24 @@ import timing
 ROOT = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/pi-sky"))
 DEVICE = os.environ.get("GPSD_DEVICE", "")
 MAX_AGE = 20
-HOLD = float(os.environ.get("SATELLITE_HOLD", 30))
+
+
+def hold_seconds(value, default=30.0):
+    """Read SATELLITE_HOLD, keeping the default when the setting is unusable."""
+    if value is None or not value.strip():
+        return default
+    try:
+        seconds = float(value)
+    except ValueError:
+        seconds = math.nan
+    if not math.isfinite(seconds) or seconds < 0:
+        print("Ignoring SATELLITE_HOLD=%r: expected a number of seconds, using %g."
+              % (value, default), flush=True)
+        return default
+    return seconds
+
+
+HOLD = hold_seconds(os.environ.get("SATELLITE_HOLD"))
 
 
 def satellite_key(satellite):

@@ -104,6 +104,8 @@ GPSD_DEVICE=/dev/ttyAMA0
 SATELLITE_HOLD=30
 ```
 
+A `SATELLITE_HOLD` value that is not a number of seconds, zero or more, is ignored with a note in the service log, and the 30-second default applies.
+
 Run `sudo systemctl restart pi-sky` after editing. A report of zero visible satellites clears the list immediately. Whole SKY and TPV reports expire independently after 20 seconds.
 
 ### How data reaches the browser
@@ -113,6 +115,8 @@ The [Python collector](collector/collector.py) connects to gpsd alongside other 
 ### Updating
 
 From the checkout, run `git pull --ff-only`, then repeat **the same installer command** you chose above, including your server and path flags. Existing nginx snippet includes are detected on subsequent runs.
+
+To move PiSky to another web server, path or mode, run the installer with the new flags. It removes the PiSky configuration that the earlier choice wrote, so a former dedicated nginx site no longer keeps the `/` URI.
 
 ### Uninstalling
 
