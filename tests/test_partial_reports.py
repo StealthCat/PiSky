@@ -51,6 +51,18 @@ class PartialReportTests(unittest.TestCase):
         self.assertEqual(self.snapshot(32)["SKY"]["satellites"], [stronger])
         self.assertNotIn("SKY", self.snapshot(51))
 
+    def test_unusable_hold_setting_keeps_the_default(self):
+        self.assertEqual(collector.hold_seconds(None), 30)
+        self.assertEqual(collector.hold_seconds(" 45.5 "), 45.5)
+        self.assertEqual(collector.hold_seconds("0"), 0)
+        with patch("builtins.print") as printed:
+            for value in ("", "  "):
+                self.assertEqual(collector.hold_seconds(value), 30)
+            printed.assert_not_called()
+            for value in ("30s", "nan", "inf", "-1"):
+                self.assertEqual(collector.hold_seconds(value), 30)
+            self.assertEqual(printed.call_count, 4)
+
     def test_zero_visible_clears_detail(self):
         self.report("SKY", 0, satellites=[{"PRN": 1}])
         self.report("SKY", 1, nSat=0)
