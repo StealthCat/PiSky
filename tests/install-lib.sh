@@ -31,6 +31,16 @@ status() {
     curl -s -o /dev/null -w '%{http_code}' "$1"
 }
 
+# gone URL: URL stops answering 200, allowing a moment for the server to reload.
+gone() {
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        if [ "$(status "$1")" != 200 ]; then return 0; fi
+        sleep 0.5
+    done
+    echo "$1 still answers 200" >&2
+    return 1
+}
+
 # uninstalled SERVER: the uninstall removed PiSky and left SERVER running.
 uninstalled() {
     sudo ./install.sh --uninstall | grep -F 'PiSky is uninstalled'

@@ -32,14 +32,15 @@ curl --retry 5 --retry-all-errors -fsS http://127.0.0.1/state.json | python3 -c 
 # site returns, and its regex location must not take the dashboard's scripts.
 sudo ./install.sh --path /pisky | grep -F 'include snippets/pi-sky.conf;'
 test ! -e /etc/nginx/conf.d/pi-sky.conf
+ls -l /etc/nginx/sites-enabled/
 test -L /etc/nginx/sites-enabled/default
-test "$(status http://127.0.0.1/app.js)" != 200
+gone http://127.0.0.1/app.js
 sudo sed -i 's|server_name _;|&\n\tinclude snippets/pi-sky.conf;\n\tlocation ~* \\.(js\|css)$ { expires 1h; }|' /etc/nginx/sites-available/default
 sudo ./install.sh --path /pisky/ | grep -F 'served at /pisky/'
 served http://127.0.0.1/pisky
 state_has http://127.0.0.1/pisky chrony
 redirects http://127.0.0.1/pisky
-test "$(status http://127.0.0.1/app.js)" != 200
+gone http://127.0.0.1/app.js
 if sudo ./install.sh --path 'pisky;'; then exit 1; fi
 if sudo ./install.sh --uninstall --path /pisky; then exit 1; fi
 
@@ -47,4 +48,4 @@ if sudo ./install.sh --uninstall --path /pisky; then exit 1; fi
 uninstalled nginx
 test ! -e /etc/nginx/conf.d/pi-sky.conf
 if grep -q location /etc/nginx/snippets/pi-sky.conf; then exit 1; fi
-test "$(status http://127.0.0.1/pisky/app.js)" != 200
+gone http://127.0.0.1/pisky/app.js
