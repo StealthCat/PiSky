@@ -51,6 +51,21 @@ Open **Chrony** or bookmark the dashboard URL with `#chrony` appended. Start wit
 - **Unselectable** identifies a source PiSky recognizes as configured with `noselect`. For **Unusable**, check the source’s reach and last sample before drawing conclusions.
 - **Names** come from the Pi’s resolver, including local hosts entries. Addresses can appear while lookups are pending or unavailable. Reference clocks keep labels such as GPS and PPS.
 
+### History
+
+The History tab shows what the clock, the satellites and the position did over time. Buttons switch between the last 24 hours, the retention period and a year of long-term averages.
+
+- **Records** lists the most satellites used, the best position DOP, the strongest signal, and the longest unbroken 3D fix and synchronized clock.
+- **Fix and clock timeline** shows when the fix changed between none, 2D and 3D, and when Chrony changed its selected source or lost synchronization, with the share of time in each state. Time when the collector was not running is marked as not recorded.
+- **Clock quality** charts Chrony's clock correction, RMS offset, frequency error and skew. A gap in a line means the clock was not synchronized or the collector was not running.
+- **Satellites and geometry** charts the satellites used in the fix by system against all satellites in view, and the position and horizontal DOP.
+- **Time sources** compares each Chrony source: mean offset, offset range, error and reach, with a small trend of the offset.
+- **Sky coverage** maps average signal strength by direction, in cells of 10° of azimuth by 5° of elevation. Directions that stay empty after a few days are blocked by buildings, trees or the antenna's surroundings.
+- **Satellite tracks** draws each satellite's path across the sky over the last 24 hours, and a table lists when each satellite was first and last seen, its peak signal and its time in the fix.
+- **Position scatter** shows how far fixes fall from their average, with the distances that contain half and 95% of them. It is meant for a fixed antenna and starts again if the antenna moves more than 200 m.
+
+The collector samples every five seconds, averages the samples and writes them once a minute, so an SD card sees one small write a minute. See [History settings](#history-settings) for retention and the database.
+
 ## Install on Raspberry Pi OS or Ubuntu
 
 Start with a working **gpsd** receiver on `127.0.0.1:2947`, Python 3, systemd and one supported web server. Run `gpspipe -w` if available and look for `SKY` and `TPV` reports. Press Ctrl+C to exit. Chrony is optional. GPS monitoring works independently, and the **Chrony** tab appears only when `chronyc` is installed. PiSky checks each time its service starts, so run `sudo systemctl restart pi-sky` after installing or removing Chrony.
@@ -108,6 +123,43 @@ A `SATELLITE_HOLD` value that is not a number of seconds, zero or more, is ignor
 
 Run `sudo systemctl restart pi-sky` after editing. A report of zero visible satellites clears the list immediately. Whole SKY and TPV reports expire independently after 20 seconds.
 
+### History settings
+
+History is on by default and needs no setup. It is kept in a SQLite file at `/var/lib/pi-sky/history.db`, which stays under about 10 MB at the default settings. Change it in `/etc/default/pi-sky`:
+
+```sh
+# Days of detailed history: one-minute clock values, five-minute satellite and source
+# values, the timeline, sky coverage and position scatter. At least 1.
+HISTORY_DAYS=7
+
+# Days of long-term averages: hourly for the clock, daily for the rest. Zero keeps none.
+HISTORY_LONG_DAYS=365
+
+# Where history is stored. Leave unset for the SQLite file. Use "off" to keep no history.
+HISTORY_DATABASE=mysql://pisky:password@db.example.lan/pisky
+```
+
+To use a MySQL or MariaDB server instead of the SQLite file:
+
+1. On the Pi, install the driver: `sudo apt install python3-pymysql`.
+2. On the database server, create a database and a user that may create tables in it:
+
+   ```sql
+   CREATE DATABASE pisky;
+   CREATE USER 'pisky'@'%' IDENTIFIED BY 'password';
+   GRANT ALL ON pisky.* TO 'pisky'@'%';
+   ```
+
+3. Set `HISTORY_DATABASE` as shown above. Add `:3307` after the host for another port. Write special characters in the user name or password in URL form, such as `%40` for `@`.
+4. The settings file now holds a password, so make it private: `sudo chmod 600 /etc/default/pi-sky`.
+5. Run `sudo systemctl restart pi-sky`.
+
+PiSky creates its tables, all named `pisky_…`, on the first connection. Every row carries the Pi's host name, so several Pis can share one database. If the database cannot be reached, the History tab says so, the rest of the dashboard keeps working, and up to a day of samples wait in memory until the database returns.
+
+The database never holds coordinates. Position scatter is stored as counts of fixes by distance from a reference point, and that point stays on the Pi in `/var/lib/pi-sky/origins.json`.
+
+The browser reads history from `history.json`, served next to `state.json`. It holds source names and satellite history but no coordinates. The same access advice applies.
+
 ### How data reaches the browser
 
 The [Python collector](collector/collector.py) connects to gpsd alongside other clients such as gpsmon. The [timing module](collector/timing.py) reads local Chrony tracking and source reports every five seconds. The web server exposes the snapshot from `/run/pi-sky` as `state.json`. The browser requests it about every 1.5 seconds.
@@ -126,7 +178,7 @@ From the checkout, run:
 sudo ./install.sh --uninstall
 ```
 
-This stops the service and removes `/opt/pi-sky`, the systemd unit and the PiSky configuration from nginx, lighttpd and Apache, then reloads the web server. On a dedicated nginx host it switches the packaged welcome site back on. Your settings in `/etc/default/pi-sky` stay in place. If an existing nginx site includes `snippets/pi-sky.conf`, the installer empties that file and asks you to remove the `include` line.
+This stops the service and removes `/opt/pi-sky`, the systemd unit and the PiSky configuration from nginx, lighttpd and Apache, then reloads the web server. On a dedicated nginx host it switches the packaged welcome site back on. Your settings in `/etc/default/pi-sky` and the history in `/var/lib/pi-sky` stay in place. To remove the history as well, run `sudo ./install.sh --uninstall --remove-history`. History in a MySQL database is never removed. If an existing nginx site includes `snippets/pi-sky.conf`, the installer empties that file and asks you to remove the `include` line.
 
 ## Troubleshooting
 
@@ -135,6 +187,7 @@ This stops the service and removes `/opt/pi-sky`, the systemd unit and the PiSky
 | Collector unavailable or stale | Run `systemctl status pi-sky` and `journalctl -u pi-sky -n 40 --no-pager`. |
 | Waiting for a sky report | Check `gpspipe -w` for fresh `SKY` messages and compare the device path with `GPSD_DEVICE`. |
 | Dashboard loads but data is missing | Open `state.json` under the same URL path as the dashboard. For a shared site, try `/pisky/state.json`. |
+| History tab reports a database problem | Run `journalctl -u pi-sky -n 40 --no-pager` for the cause. For MySQL, check `HISTORY_DATABASE`, that `python3-pymysql` is installed and that the Pi can reach the server. |
 | No Chrony tab | Check that `chronyc` is installed, then run `sudo systemctl restart pi-sky`. PiSky looks for it when the service starts. |
 | GPS works but Chrony is empty | Run `chronyc tracking` and `chronyc sources -v` on the Pi. Confirm local chronyd permits monitoring by the service user. |
 | Source names appear as IP addresses | Check `getent hosts <address>` on the Pi. Failed lookups retry after one minute. Successful results refresh after five minutes. |
@@ -145,7 +198,7 @@ This stops the service and removes `/opt/pi-sky`, the systemd unit and the PiSky
 | Folder | Contents |
 | --- | --- |
 | `web/` | The dashboard page, its stylesheet and scripts. The installer copies every file here to `/opt/pi-sky/www`. |
-| `collector/` | The Python service that writes `state.json`. |
+| `collector/` | The Python service that writes `state.json` and `history.json`. |
 | `deploy/` | Web server configuration templates, the systemd unit and the sample settings file. |
 | `tests/` | Unit tests and install tests. |
 | `docs/` | Screenshots for this page. |

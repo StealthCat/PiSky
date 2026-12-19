@@ -10,6 +10,7 @@ systemctl is-active apache2 pi-sky
 served http://127.0.0.1/tools/pi.sky
 curl -fsS -D /tmp/headers -o /dev/null http://127.0.0.1/tools/pi.sky/state.json
 state_has http://127.0.0.1/tools/pi.sky chrony
+history_served http://127.0.0.1/tools/pi.sky
 grep -i '^Last-Modified:' /tmp/headers
 redirects http://127.0.0.1/tools/pi.sky
 test "$(status http://127.0.0.1/pisky/)" = 404

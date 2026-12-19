@@ -6,6 +6,7 @@ After=network.target gpsd.socket
 DynamicUser=yes
 RuntimeDirectory=pi-sky
 RuntimeDirectoryMode=0755
+StateDirectory=pi-sky
 UMask=0022
 EnvironmentFile=-/etc/default/pi-sky
 ExecStart=/usr/bin/python3 /opt/pi-sky/collector.py

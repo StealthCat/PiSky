@@ -27,6 +27,7 @@ google-chrome --headless --disable-gpu --virtual-time-budget=3500 --dump-dom 'ht
 grep -F 'aria-controls="gps" aria-selected="true"' /tmp/gps.html
 curl -gfsS --noproxy '*' 'http://[::1]/app.js' | cmp web/app.js -
 curl --retry 5 --retry-all-errors -fsS http://127.0.0.1/state.json | python3 -c 'import json,sys; assert isinstance(json.load(sys.stdin)["devices"], dict)'
+history_served http://127.0.0.1
 
 # Under a path of an existing site. The dedicated site goes away, the welcome
 # site returns, and its regex location must not take the dashboard's scripts.
@@ -39,6 +40,7 @@ sudo sed -i 's|server_name _;|&\n\tinclude snippets/pi-sky.conf;\n\tlocation ~* 
 sudo ./install.sh --path /pisky/ | grep -F 'served at /pisky/'
 served http://127.0.0.1/pisky
 state_has http://127.0.0.1/pisky chrony
+history_served http://127.0.0.1/pisky
 redirects http://127.0.0.1/pisky
 gone http://127.0.0.1/app.js
 if sudo ./install.sh --path 'pisky;'; then exit 1; fi

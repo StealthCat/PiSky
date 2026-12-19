@@ -23,6 +23,14 @@ state_has() {
         python3 -c 'import json,sys; assert sys.argv[1] in json.load(sys.stdin)' "$2"
 }
 
+# history_served URL: history.json under URL reports stored history, and the
+# SQLite file exists in the service's state directory.
+history_served() {
+    curl --retry 8 --retry-all-errors -fsS "$1/history.json" |
+        python3 -c 'import json,sys; report = json.load(sys.stdin); assert report["store"] == "SQLite" and report["ranges"] and "timeline" in report, report'
+    sudo test -s /var/lib/pi-sky/history.db
+}
+
 redirects() {
     curl -fsS -o /dev/null -w '%{redirect_url}' "$1" | grep -Fx "$1/"
 }
@@ -49,5 +57,9 @@ uninstalled() {
     test ! -e /opt/pi-sky
     test ! -e /etc/systemd/system/pi-sky.service
     test -f /etc/default/pi-sky
+    sudo test -s /var/lib/pi-sky/history.db
+    sudo ./install.sh --uninstall --remove-history | grep -F 'local history is removed'
+    sudo test ! -e /var/lib/pi-sky
+    sudo test ! -e /var/lib/private/pi-sky
     systemctl is-active "$1"
 }

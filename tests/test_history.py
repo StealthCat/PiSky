@@ -1,0 +1,212 @@
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "collector"))
+import history
+
+START = 1_800_000_000 // 86400 * 86400  # midnight UTC
+
+
+class Clock:
+    def __init__(self, now=START):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+def chrony(correction=2e-6, frequency=1.5):
+    return {"correction": correction, "rms": 4e-6, "frequency": frequency, "skew": 0.01}
+
+
+def sky(*satellites):
+    return {"/dev/gps": {"SKY": {"satellites": [dict(zip(("az", "el", "ss"), s)) for s in satellites]}}}
+
+
+class HistoryTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.clock = Clock()
+        self.history = history.History(str(Path(self.folder.name) / "state" / "history.db"),
+                                       self.folder.name, days=7, long_days=30, host="pi", clock=self.clock)
+        self.addCleanup(self.history.database.close)
+
+    def published(self):
+        return json.loads((Path(self.folder.name) / "history.json").read_text())
+
+    def test_minutes_and_sky_cells_are_averaged_and_published(self):
+        for second, correction in ((0, 1e-6), (5, 3e-6), (7, 9e-6), (60, 5e-6)):
+            self.clock.now = START + second
+            self.history.observe(sky((15, 47, 40), (15, 49, 20), (359.9, 90, 30), (10, 10, 0), (10, None, 5)),
+                                 chrony(correction))
+        self.clock.now = START + 125
+        self.assertTrue(self.history.flush())
+        report = self.published()
+        day = report["ranges"][0]
+        self.assertEqual((day["key"], day["step"]), ("day", 60))
+        self.assertEqual(day["points"], [[START, 2e-6, 4e-6, 1.5, 0.01], [START + 60, 5e-6, 4e-6, 1.5, 0.01]])
+        self.assertEqual([r["key"] for r in report["ranges"]], ["day", "days", "long"])
+        cells = sorted(report["sky"]["devices"]["/dev/gps"])
+        self.assertEqual(cells, [[1, 9, 30.0, 6, 40.0], [35, 17, 30.0, 3, 30.0]])
+        self.assertEqual(report["store"], "SQLite")
+        # A second flush adds to the stored cells without counting anything twice.
+        self.clock.now = START + 130
+        self.history.observe(sky((15, 47, 10)), chrony())
+        self.clock.now = START + 200
+        self.history.flush()
+        cells = sorted(self.published()["sky"]["devices"]["/dev/gps"])
+        self.assertEqual(cells[0], [1, 9, 27.1, 7, 40.0])
+
+    def test_retention_and_hourly_rollup(self):
+        for age_days in (9, 3, 0):
+            self.clock.now = START + 10 * 86400 - age_days * 86400 + 30
+            self.history.last_sample = 0
+            self.history.observe(sky((100, 30, 35)), chrony(frequency=float(age_days)))
+            self.clock.now += 60
+            self.history.last_rollup = 0
+            self.history.flush()
+        db = self.history.database
+        self.assertEqual(len(db.run("SELECT t FROM pisky_clock_minute")), 2)
+        self.assertEqual(len(db.run("SELECT t FROM pisky_clock_hour")), 3)
+        self.assertEqual(len(db.run("SELECT day FROM pisky_sky_day")), 2)
+        report = self.published()
+        self.assertEqual([p[3] for p in report["ranges"][1]["points"]], [3.0, 0.0])
+        self.assertEqual([p[3] for p in report["ranges"][2]["points"]], [9.0, 3.0, 0.0])
+        self.assertEqual(report["sky"]["devices"]["/dev/gps"], [[10, 6, 35.0, 2, 35.0]])
+
+    def test_database_fault_keeps_samples_for_the_next_try(self):
+        self.history.observe(sky((100, 30, 35)), chrony())
+        self.clock.now = START + 70
+        with patch.object(self.history, "store", side_effect=OSError("disk")), patch("builtins.print"):
+            self.assertFalse(self.history.flush())
+        self.assertIn("error", self.published())
+        with patch("builtins.print"):
+            self.assertTrue(self.history.flush())
+        report = self.published()
+        self.assertEqual(len(report["ranges"][0]["points"]), 1)
+        self.assertEqual(report["sky"]["devices"]["/dev/gps"][0][3], 1)
+
+    def test_unset_clock_and_chrony_errors_are_not_recorded(self):
+        self.clock.now = 1000
+        self.history.observe(sky((100, 30, 35)), chrony())
+        self.clock.now = START
+        self.history.observe({}, {"error": "Waiting for Chrony"})
+        batch = self.history.take()
+        self.assertEqual((batch.minutes, batch.cells, batch.series), ({}, {}, {}))
+        self.assertEqual(batch.events, [("clock", START, "")])
+
+    def receiver(self, mode=3, lat=52.0, lon=4.0, pdop=1.8, satellites=()):
+        return {"/dev/gps": {"TPV": {"mode": mode, "lat": lat, "lon": lon},
+                             "SKY": {"pdop": pdop, "hdop": 1.1, "satellites": list(satellites)}}}
+
+    def test_satellite_counts_dop_and_sources_are_averaged_into_buckets(self):
+        gps = {"gnssid": 0, "svid": 7, "az": 100, "el": 40, "ss": 41, "used": True}
+        second_signal = {**gps, "sigid": 3, "ss": 44}
+        glonass = {"PRN": 70, "az": 200, "el": 20, "ss": 30, "used": False}
+        timing = {**chrony(), "sources": [
+            {"name": "PPS", "state": "*", "reach": 0o377, "adjusted": 2e-7, "error": 1e-7},
+            {"name": "ntp.example", "state": "+", "reach": 0o17, "adjusted": 4e-4, "error": 2e-3}]}
+        self.history.observe(self.receiver(satellites=[gps, second_signal, glonass]), timing)
+        self.clock.now = START + 10
+        self.history.observe(self.receiver(pdop=2.2, satellites=[gps]), timing)
+        self.clock.now = START + 400
+        self.assertTrue(self.history.flush())
+        detail = self.published()["ranges"][0]["detail"]
+        values = {name: [v for v in series if v is not None] for name, series in detail["gps"]["/dev/gps"].items()}
+        self.assertEqual(values, {"seen": [1.5], "used": [1.0], "seen.0": [1.0], "used.0": [1.0],
+                                  "seen.6": [0.5], "used.6": [0.0], "pdop": [2.0], "hdop": [1.1]})
+        self.assertEqual(detail["step"], 300)
+        self.assertEqual(detail["start"] + 300 * detail["gps"]["/dev/gps"]["pdop"].index(2.0), START)
+        network = detail["sources"]["ntp.example"]
+        self.assertEqual([[v for v in network[name] if v is not None] for name in ("reach", "offset", "error")],
+                         [[0.5], [4e-4], [2e-3]])
+
+    def test_timeline_records_changes_and_marks_time_without_the_collector(self):
+        timing = {**chrony(), "sources": [{"name": "PPS", "state": "*"}]}
+        self.history.observe(self.receiver(mode=3), timing)
+        self.clock.now = START + 600
+        self.history.observe(self.receiver(mode=2), {"error": "Cannot reach chronyd."})
+        self.clock.now = START + 660
+        self.assertTrue(self.history.flush())
+        tracks = {track["key"]: track for track in self.published()["timeline"]["tracks"]}
+        self.assertEqual(tracks["clock"]["segments"][1:], [[START, "PPS"], [START + 600, ""]])
+        self.assertEqual(tracks["fix /dev/gps"]["segments"][1:], [[START, "3D"], [START + 600, "2D"]])
+        self.assertEqual(tracks["fix /dev/gps"]["label"], "/dev/gps")
+        records = self.published()["records"]
+        self.assertEqual(records["fix"], [600.0, START + 600, "/dev/gps"])
+        self.assertEqual(records["sync"], [600.0, START + 600, "PPS"])
+        # A new collector an hour later: the hour in between was not recorded.
+        self.clock.now = START + 4260
+        later = history.History(self.history.database.target, self.folder.name, days=7, host="pi", clock=self.clock)
+        self.addCleanup(later.database.close)
+        later.observe(self.receiver(mode=2), timing)
+        self.clock.now += 5
+        self.assertTrue(later.flush())
+        fix = [t["segments"] for t in self.published()["timeline"]["tracks"] if t["key"] == "fix /dev/gps"][0]
+        self.assertEqual(fix[2:], [[START + 600, "2D"], [START + 660, "gap"], [START + 4260, "2D"]])
+
+    def test_satellite_history_tracks_and_records(self):
+        gps = {"gnssid": 0, "svid": 7, "az": 100, "el": 40, "ss": 41, "used": True}
+        for second, signal in ((0, 41), (5, 47), (10, 38)):
+            self.clock.now = START + second
+            self.history.observe(self.receiver(pdop=1.4 + second, satellites=[{**gps, "ss": signal, "used": second < 10}]),
+                                 chrony())
+        self.clock.now = START + 20
+        self.assertTrue(self.history.flush())
+        self.clock.now = START + 25
+        self.history.observe(self.receiver(satellites=[{**gps, "az": 110}]), chrony())
+        self.clock.now = START + 30
+        self.assertTrue(self.history.flush())
+        report = self.published()
+        self.assertEqual(report["satellites"]["/dev/gps"], [["0:7", 0, START, START + 25, 47.0, 20, 25]])
+        self.assertEqual(report["tracks"]["devices"]["/dev/gps"]["0:7"], [[START, 110.0, 40.0, 1]])
+        self.assertEqual(report["records"]["signal"], [47.0, START + 5, "0:7"])
+        self.assertEqual(report["records"]["pdop"], [1.4, START, "/dev/gps"])
+        self.assertEqual(report["records"]["used"][0], 1.0)
+
+    def test_position_scatter_stores_offsets_and_restarts_when_the_antenna_moves(self):
+        metre = 1 / 111320
+        for second, north in ((0, 0), (5, 2), (10, 2)):
+            self.clock.now = START + second
+            self.history.observe(self.receiver(lat=52 + north * metre), chrony())
+        self.assertTrue(self.history.flush())
+        self.assertEqual(sorted(self.published()["scatter"]["devices"]["/dev/gps"]), [[0, 0, 1], [0, 4, 2]])
+        stored = json.dumps(self.history.database.run("SELECT * FROM pisky_scatter"))
+        self.assertNotIn("52", stored)
+        self.assertIn("52", (Path(self.folder.name) / "state" / "origins.json").read_text())
+        self.clock.now = START + 15
+        self.history.observe(self.receiver(lat=52.01), chrony())
+        self.assertTrue(self.history.flush())
+        self.assertEqual(self.published()["scatter"]["devices"]["/dev/gps"], [[0, 0, 1]])
+
+    def test_settings(self):
+        with patch("builtins.print") as printed:
+            env = {"HISTORY_DAYS": "soon", "HISTORY_LONG_DAYS": "90", "STATE_DIRECTORY": "/var/lib/pi-sky"}
+            made = history.configured("/run/pi-sky", env)
+            self.assertEqual((made.days, made.long_days), (7.0, 90.0))
+            self.assertEqual(made.database.target, "/var/lib/pi-sky/history.db")
+            self.assertEqual(printed.call_count, 1)
+            self.assertIsNone(history.configured("/run", {"HISTORY_DATABASE": "off"}))
+            self.assertIsNone(history.configured("/run", {"HISTORY_DATABASE": "postgres://x/y"}))
+            remote = history.configured("/run", {"HISTORY_DATABASE": "mysql://u:p%40ss@db.lan:3307/pisky"})
+            self.assertTrue(remote.database.mysql)
+            self.assertEqual(remote.database.describe(), "MySQL on db.lan")
+            self.assertNotIn("p@ss", remote.database.describe())
+
+    def test_mysql_statements_use_its_placeholders(self):
+        class Cursor:
+            description = None
+            def execute(self, statement, values): seen.append(statement)
+            def close(self): pass
+        class Connection:
+            def cursor(self): return Cursor()
+        seen = []
+        database = history.Database("mysql://u@h/d")
+        database.connection = Connection()
+        database.run("SELECT t - t % 3600 FROM x WHERE host = ?", ("pi",))
+        self.assertEqual(seen, ["SELECT t - t %% 3600 FROM x WHERE host = %s"])

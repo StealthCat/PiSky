@@ -4,9 +4,10 @@ cd "$(dirname "$0")"
 path=
 server=
 uninstall=
+remove_history=
 usage() {
     echo "Usage: sudo sh install.sh [--path /pisky] [--server nginx|lighttpd|apache2]" >&2
-    echo "       sudo sh install.sh --uninstall" >&2
+    echo "       sudo sh install.sh --uninstall [--remove-history]" >&2
     exit 2
 }
 need_root() {
@@ -72,7 +73,6 @@ remove_all() {
     remove_nginx_site
     remove_nginx_snippet
     reload_nginx
-    echo "PiSky is uninstalled. Settings in /etc/default/pi-sky were kept."
 }
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -81,6 +81,7 @@ while [ $# -gt 0 ]; do
         --server=*) server=${1#--server=} ;;
         --server) [ $# -gt 1 ] || usage; server=$2; shift ;;
         --uninstall) uninstall=yes ;;
+        --remove-history) remove_history=yes ;;
         *) usage ;;
     esac
     shift
@@ -89,8 +90,17 @@ if [ -n "$uninstall" ]; then
     if [ -n "${set_path-}" ] || [ -n "$server" ]; then usage; fi
     need_root
     remove_all
+    if [ -n "$remove_history" ]; then
+        # The service keeps its history here. A MySQL database is left alone.
+        rm -rf /var/lib/pi-sky /var/lib/private/pi-sky
+        echo "PiSky is uninstalled and its local history is removed. Settings in /etc/default/pi-sky were kept."
+    else
+        echo "PiSky is uninstalled. Settings in /etc/default/pi-sky and history in /var/lib/pi-sky were kept."
+        echo "To remove the history too, run: sudo sh install.sh --uninstall --remove-history"
+    fi
     exit 0
 fi
+if [ -n "$remove_history" ]; then usage; fi
 if [ -z "$server" ]; then
     if command -v nginx >/dev/null; then server=nginx
     elif command -v lighttpd >/dev/null; then server=lighttpd
