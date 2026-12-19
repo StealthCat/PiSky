@@ -72,7 +72,7 @@ The collector samples every five seconds, averages the samples and writes them o
 
 ## Install on Raspberry Pi OS or Ubuntu
 
-Start with a working **gpsd** receiver on `127.0.0.1:2947`, Python 3, systemd and one supported web server. Run `gpspipe -w` if available and look for `SKY` and `TPV` reports. Press Ctrl+C to exit. Chrony is optional. GPS monitoring works independently, and the **Chrony** tab appears only when `chronyc` is installed. PiSky checks each time its service starts, so run `sudo systemctl restart pi-sky` after installing or removing Chrony.
+Start with a working **gpsd** receiver on `127.0.0.1:2947`, Python 3, systemd and one supported web server. Run `gpspipe -w` if available and look for `SKY` and `TPV` reports. Press Ctrl+C to exit. Chrony is optional. GPS monitoring works independently, and the **Chrony** tab and the clock parts of the **History** tab appear only when `chronyc` is installed. PiSky checks each time its service starts, so run `sudo systemctl restart pi-sky` after installing or removing Chrony.
 
 > [!IMPORTANT]
 > Anyone who can reach the dashboard or its `state.json` endpoint can read receiver coordinates and time-source addresses. Keep both on a trusted network or protect them with access controls.
@@ -146,7 +146,7 @@ HISTORY_DATABASE=mysql://pisky:password@db.example.lan/pisky
 
 The two-hour view uses one-minute averages for the clock, satellites, DOP and time sources. Hover a chart or timeline to compare the same time across plots. Times mark the start of each bucket. Older satellite and source values use five-minute averages. Existing five-minute data stays sparse until two hours of new readings accumulate.
 
-A failed Chrony query appears as ìNot recordedî. A successful report of lost synchronization appears as ìNot synchronizedî. The longest runs use the recorded timeline, so short collector restarts with the same state preserve continuity. Gaps break a run. A switch between synchronized sources keeps the clock run going.
+A failed Chrony query appears as ‚ÄúNot recorded‚Äù. A successful report of lost synchronization appears as ‚ÄúNot synchronized‚Äù. The longest runs use the recorded timeline, so short collector restarts with the same state preserve continuity. Gaps break a run. A switch between synchronized sources keeps the clock run going.
 
 #### Switching between SQLite and MySQL
 
