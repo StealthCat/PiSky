@@ -53,7 +53,7 @@ Open **Chrony** or bookmark the dashboard URL with `#chrony` appended. Start wit
 
 ### History
 
-The History tab shows what the clock, the satellites and the position did over time. Buttons switch between the last 24 hours, the retention period and a year of long-term averages.
+The History tab shows what the clock, the satellites and the position did over time. Buttons switch between the last 24 hours, the retention period and a year of long-term averages. The year button appears once PiSky has stored more than the retention period covers.
 
 - **Records** lists the most satellites used, the best position DOP, the strongest signal, and the longest unbroken 3D fix and synchronized clock.
 - **Fix and clock timeline** shows when the fix changed between none, 2D and 3D, and when Chrony changed its selected source or lost synchronization, with the share of time in each state. Time when the collector was not running is marked as not recorded.
