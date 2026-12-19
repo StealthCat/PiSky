@@ -34,7 +34,7 @@ history_served() {
 # stored_in URL STORE: history.json under URL comes to report STORE.
 stored_in() {
     for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-        if curl -fsS "$1/history.json" | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin).get("store") != sys.argv[1])' "$2"; then return 0; fi
+        if curl -fsS "$1/history.json" | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin).get("store") != sys.argv[1])' "$2" 2>/dev/null; then return 0; fi
         sleep 1
     done
     curl -sS "$1/history.json" >&2
@@ -56,15 +56,15 @@ menu_moves_history() {
     done
     # Answers: MySQL, server, port, database, user, password, copy, quit.
     printf '%s\n' 1 127.0.0.1 '' '' '' 'p@ss w0rd' y q | sudo ./install.sh --configure | tee /tmp/menu
-    grep -E 'Copied [1-9][0-9]* rows' /tmp/menu
+    grep -E 'Copied [1-9][0-9]* rows?\.' /tmp/menu
     if grep -F 'p@ss' /tmp/menu; then exit 1; fi
     sudo grep -Fx 'HISTORY_DATABASE=mysql://pisky:p%40ss%20w0rd@127.0.0.1/pisky' /etc/default/pi-sky
     test "$(sudo stat -c %a /etc/default/pi-sky)" = 600
     systemctl is-active pi-sky
     stored_in "$1" 'MySQL on 127.0.0.1'
-    test "$($admin -N -e 'SELECT COUNT(*) FROM pisky.pisky_event')" -gt 0
+    test "$($admin -N -e 'SELECT COUNT(*) FROM pisky.pisky_mark')" -gt 0
     printf '%s\n' 2 y q | sudo ./install.sh --configure | tee /tmp/menu
-    grep -E 'Copied [1-9][0-9]* rows' /tmp/menu
+    grep -E 'Copied [1-9][0-9]* rows?\.' /tmp/menu
     if sudo grep -E '^HISTORY_DATABASE=' /etc/default/pi-sky; then exit 1; fi
     systemctl is-active pi-sky
     stored_in "$1" SQLite

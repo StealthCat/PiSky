@@ -242,7 +242,7 @@ class Menu:
                     copied = transfer(source, destination, this_host() if source.mysql else None)
                 finally:
                     source.close()
-                self.say("Copied %d rows. The old store was left as it is." % copied)
+                self.say("Copied %d row%s. The old store was left as it is." % (copied, "" if copied == 1 else "s"))
             if destination is not None:
                 destination.close()
                 if not destination.mysql:
