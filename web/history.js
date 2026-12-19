@@ -24,6 +24,10 @@ const HistoryView = (() => {
   ];
   const chartIds = [...clockCharts.map(chart => chart.id), 'sat-count', 'dop-history'];
   const plots = {};
+  const leftMargin = 84, rightMargin = 14;
+  const fraction = (time, start, end) => (time - start) / (end - start);
+  const inWindow = (t, spec) => t >= spec.start && t < spec.end;
+  let timelineFrame = null;
   let sorting = {column: 4, descending: true};  // The satellite table starts with the longest time in the fix.
   let report = null, range = '24h', device = '', timer = null, hover = null, loading = false;
   let trackLayout = null, scatterLayout = null;
@@ -64,6 +68,9 @@ const HistoryView = (() => {
     const day = date.toLocaleDateString([], {month:'short', day:'numeric'});
     return period <= 86400 ? clock : period <= 14 * 86400 ? day + ' ' + clock : day;
   }
+  const preciseTime = time => new Date(time * 1000).toLocaleString([], {
+    month:'short', day:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit'
+  });
   const moment = time => when(time, 7 * 86400);
   function satelliteName(key) {
     const [system, number] = key.split(':');
@@ -87,7 +94,7 @@ const HistoryView = (() => {
   // Series marked area are stacked from zero; the others are lines. A null value breaks a line.
   function plot(id, spec) {
     const canvas = get(id), height = 190, {c, width} = prepare(canvas, height);
-    const box = {left:60, right:width - 14, top:12, bottom:height - 26};
+    const box = {left:leftMargin, right:width - rightMargin, top:12, bottom:height - 26};
     const {times, series} = spec, areas = series.filter(s => s.area), lines = series.filter(s => !s.area);
     const stacked = times.map((_, i) => areas.some(s => finite(s.values[i]))
       ? areas.reduce((sum, s) => sum + (s.values[i] || 0), 0) : null);
@@ -101,14 +108,13 @@ const HistoryView = (() => {
     const scale = scaleFor(Math.max(Math.abs(low), Math.abs(high)), spec);
     const label = value => tidy(value) + (scale.unit ? ' ' + scale.unit : '');
     const marks = ticks(low / scale.factor, high / scale.factor);
-    box.left = Math.ceil(Math.max(...marks.map(tick => c.measureText(label(tick)).width))) + 12;
-    const x = t => box.left + (t - spec.start) / (spec.end - spec.start) * (box.right - box.left);
+    const x = t => box.left + fraction(t, spec.start, spec.end) * (box.right - box.left);
     const y = v => box.bottom - (v - low) / (high - low) * (box.bottom - box.top);
     c.lineWidth = 1; c.textBaseline = 'middle';
     for (const tick of marks) {
       const py = y(tick * scale.factor);
       c.strokeStyle = tick === 0 ? '#41616c' : grid; c.beginPath(); c.moveTo(box.left, py); c.lineTo(box.right, py); c.stroke();
-      c.fillStyle = muted; c.textAlign = 'right'; c.fillText(label(tick), box.left - 8, py);
+      c.fillStyle = muted; c.textAlign = 'right'; c.fillText(label(tick), box.left - 8, py, box.left - 10);
     }
     c.textBaseline = 'alphabetic'; c.fillStyle = muted;
     const parts = width < 560 ? 2 : 4;
@@ -117,7 +123,11 @@ const HistoryView = (() => {
       c.textAlign = i === 0 ? 'left' : i === parts ? 'right' : 'center';
       c.fillText(when(t, spec.period), x(t), height - 7);
     }
-    const joined = (i, values) => i > 0 && finite(values[i - 1]) && times[i] - times[i - 1] <= spec.step * 2.5;
+    c.save();
+    c.beginPath();
+    c.rect(box.left, box.top, box.right - box.left, box.bottom - box.top);
+    c.clip();
+    const joined = (i, values) => i > 0 && finite(values[i - 1]) && times[i] - times[i - 1] <= spec.step * 1.5;
     // Stacked areas, one run of unbroken samples at a time.
     const base = times.map(() => 0);
     for (const layer of areas) {
@@ -126,7 +136,7 @@ const HistoryView = (() => {
       for (let i = 0; i < times.length; i++) {
         if (top[i] === null) continue;
         let end = i;
-        while (end + 1 < times.length && top[end + 1] !== null && times[end + 1] - times[end] <= spec.step * 2.5) end++;
+        while (end + 1 < times.length && top[end + 1] !== null && times[end + 1] - times[end] <= spec.step * 1.5) end++;
         const half = Math.max(1, (x(spec.step) - x(0)) / 2);
         c.beginPath();
         if (end === i) c.rect(x(times[i]) - half, y(top[i]), half * 2, y(base[i]) - y(top[i]));
@@ -151,15 +161,16 @@ const HistoryView = (() => {
       c.stroke();
     }
     c.lineWidth = 1; c.lineCap = 'butt';
-    if (hover && hover.chart === id) {
-      const px = x(times[hover.index]);
+    if (hover && inWindow(hover.time, spec)) {
+      const px = x(hover.time), index = times.indexOf(hover.time);
       c.strokeStyle = '#7d98a1'; c.beginPath(); c.moveTo(px, box.top); c.lineTo(px, box.bottom); c.stroke();
       for (const line of lines) {
-        if (!finite(line.values[hover.index])) continue;
+        if (!finite(line.values[index])) continue;
         c.fillStyle = line.color; c.strokeStyle = surface; c.lineWidth = 2;
-        c.beginPath(); c.arc(px, y(line.values[hover.index]), 4.5, 0, 2 * Math.PI); c.fill(); c.stroke(); c.lineWidth = 1;
+        c.beginPath(); c.arc(px, y(line.values[index]), 4.5, 0, 2 * Math.PI); c.fill(); c.stroke(); c.lineWidth = 1;
       }
     }
+    c.restore();
     plots[id] = {spec, x, label: value => label(Number(value) / scale.factor)};
     return plots[id];
   }
@@ -186,7 +197,8 @@ const HistoryView = (() => {
   function drawSatellites(selected) {
     const detail = selected.detail, end = report.generated, start = end - selected.seconds;
     const data = detail.gps[device] || {};
-    const times = (data.seen || data.pdop || []).map((_, i) => detail.start + i * detail.step);
+    const times = Array.from({length: Math.max(data.seen?.length || 0, data.pdop?.length || 0, data.hdop?.length || 0)},
+      (_, i) => detail.start + i * detail.step);
     const frame = {times, start, end, period: selected.seconds, step: detail.step};
     const systems = Object.keys(data).filter(name => name.startsWith('used.')).map(name => Number(name.slice(5))).sort((a, b) => a - b);
     const layers = systems.map(id => ({label: systemName(id) + ' used', color: Markers.style(id).color, values: data['used.' + id], area: true}));
@@ -198,7 +210,7 @@ const HistoryView = (() => {
     legend('dop-history-legend', dop.map(s => ({...s, line: true})));
   }
 
-  function sparkline(values) {
+  function sparkline(values, start, end, firstTime, step) {
     const canvas = make('canvas', undefined, 'spark');
     requestAnimationFrame(() => {
       const known = values.filter(finite);
@@ -208,7 +220,7 @@ const HistoryView = (() => {
       c.strokeStyle = blue; c.lineWidth = 1.5; c.lineJoin = c.lineCap = 'round'; c.beginPath();
       values.forEach((value, i) => {
         if (!finite(value)) return;
-        const px = 2 + i / Math.max(1, values.length - 1) * (width - 4), py = 25 - (value - low) / spread * 22;
+        const px = 2 + fraction(firstTime + i * step, start, end) * (width - 4), py = 25 - (value - low) / spread * 22;
         if (i && finite(values[i - 1])) c.lineTo(px, py); else { c.moveTo(px, py); c.lineTo(px + 0.01, py); }
       });
       c.stroke();
@@ -228,7 +240,8 @@ const HistoryView = (() => {
         errors.length ? seconds(mean(errors)) : '—',
         reach.length ? Math.round(mean(reach) * 100) + '%' : '—'];
       row.append(...cells.map(text => make('td', text)));
-      const trend = make('td'); trend.append(sparkline(pick('offset'))); row.append(trend);
+      const trend = make('td'); trend.append(sparkline(pick('offset'),
+        report.generated - selected.seconds, report.generated, detail.start + first * detail.step, detail.step)); row.append(trend);
       return [reach.length || offsets.length ? row : null, errors.length ? mean(errors) : Infinity];
     }).filter(([row]) => row).sort((a, b) => a[1] - b[1]).map(([row]) => row);
     get('source-history').replaceChildren(...rows);
@@ -238,6 +251,7 @@ const HistoryView = (() => {
   function drawTimeline(selected) {
     const timeline = report.timeline, end = report.generated;
     const period = Math.min(selected.seconds, timeline.seconds), start = end - period;
+    timelineFrame = {start, end};
     const tracks = timeline.tracks.filter(track => track.key === 'clock' || track.key === 'fix ' + device);
     const sources = [];
     const look = (track, value) => {
@@ -255,8 +269,12 @@ const HistoryView = (() => {
         if (length <= 0) return;
         const [label, color] = look(track, value), piece = make('i');
         piece.style.cssText = 'left:' + (left - start) / period * 100 + '%;width:' + length / period * 100 + '%;background:' + color;
-        piece.onmousemove = event => tip(event, [label, moment(left) + ' to ' + moment(until), span(length)]);
-        piece.onmouseleave = () => { get('history-tip').hidden = true; };
+        piece.onmousemove = event => {
+          const bounds = strip.getBoundingClientRect();
+          cursor(start + period * (event.clientX - bounds.left) / bounds.width);
+          tip(event, [label, preciseTime(left) + ' to ' + preciseTime(until), span(length)]);
+        };
+        piece.onmouseleave = leave;
         strip.append(piece);
         const total = totals.get(label) || {color, time: 0};
         total.time += length; totals.set(label, total);
@@ -275,6 +293,10 @@ const HistoryView = (() => {
     }));
     const axis = make('div', undefined, 'axis');
     axis.append(make('span', when(start, period)), make('span', when(start + period / 2, period)), make('span', when(end, period)));
+    for (const item of [...get('timeline').querySelectorAll('.strip'), axis]) {
+      item.style.marginLeft = leftMargin + 'px';
+      item.style.marginRight = rightMargin + 'px';
+    }
     get('timeline').append(tracks.length ? axis : make('p', 'Nothing recorded yet.'));
     get('timeline-note').textContent = period < selected.seconds ? ' The timeline is kept for ' + report.days + ' days.' : '';
   }
@@ -466,24 +488,47 @@ const HistoryView = (() => {
     box.style.left = Math.max(0, left) + 'px';
     box.style.top = (event.clientY - panel.top + 16) + 'px';
   }
-  function leave() { hover = null; get('history-tip').hidden = true; draw(); }
+  function cursor(time) {
+    hover = finite(time) ? {time} : null;
+    const active = hover && timelineFrame && inWindow(time, timelineFrame);
+    const timeline = get('timeline');
+    timeline.classList.toggle('with-cursor', Boolean(active));
+    if (active) timeline.style.setProperty('--cursor', fraction(time, timelineFrame.start, timelineFrame.end) * 100 + '%');
+    for (const id of chartIds) if (plots[id]) plot(id, plots[id].spec);
+  }
+  function leave() {
+    get('history-tip').hidden = true;
+    if (finite(hover?.time)) cursor(null);
+    else { hover = null; draw(); }
+  }
   const pointer = (id, event) => {
     const bounds = get(id).getBoundingClientRect();
     return [event.clientX - bounds.left, event.clientY - bounds.top];
   };
 
+  function nearestSample(spec, time) {
+    let index = -1;
+    spec.times.forEach((t, i) => {
+      if (!inWindow(t, spec) || Math.abs(t - time) > spec.step / 2) return;
+      if (!spec.series.some(s => finite(s.values[i]))) return;
+      if (index < 0 || Math.abs(t - time) < Math.abs(spec.times[index] - time)) index = i;
+    });
+    return index;
+  }
+
   function overPlot(id, event) {
     const made = plots[id];
     if (!made) return;
     const {spec, x} = made, [px] = pointer(id, event);
-    let index = -1;
-    spec.times.forEach((t, i) => {
-      if (!spec.series.some(s => finite(s.values[i]))) return;
-      if (index < 0 || Math.abs(x(t) - px) < Math.abs(x(spec.times[index]) - px)) index = i;
-    });
-    if (index < 0) return;
-    hover = {chart: id, index};
-    draw();
+    if (px < x(spec.start) || px > x(spec.end)) return leave();
+    const time = spec.start + spec.period * (px - x(spec.start)) / (x(spec.end) - x(spec.start));
+    const index = nearestSample(spec, time);
+    if (index < 0) {
+      get('history-tip').hidden = true;
+      cursor(time);
+      return;
+    }
+    cursor(spec.times[index]);
     const lines = spec.series.filter(s => finite(s.values[index])).map(s => (s.label ? s.label + ' ' : '') + plots[id].label(s.values[index]));
     tip(event, [when(spec.times[index], Math.max(spec.period, 2 * 86400)), ...lines]);
   }
@@ -564,6 +609,8 @@ const HistoryView = (() => {
     selector.value = device;
     selector.parentElement.hidden = devices.length < 2;
     for (const node of document.querySelectorAll('.history-days')) node.textContent = report.days;
+    get('history-tip').hidden = true;
+    get('timeline').classList.remove('with-cursor');
     drawRecords();
     drawTimeline(selected);
     drawSources(selected);
@@ -604,6 +651,6 @@ const HistoryView = (() => {
     get('history-device').onchange = event => { device = event.target.value; hover = null; render(); };
     get('coverage-scale').replaceChildren(...ramp.map(step => { const block = make('i'); block.style.background = step; return block; }));
   }
-  return {show, draw, ticks, scaleFor, color, ramp, span, spread, chosen, sortSatellites};
+  return {show, draw, ticks, scaleFor, color, ramp, span, spread, chosen, sortSatellites, fraction, nearestSample};
 })();
 if (typeof module !== 'undefined') module.exports = HistoryView;

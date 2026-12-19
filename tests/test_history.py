@@ -133,7 +133,7 @@ class HistoryTests(unittest.TestCase):
         self.history.observe({}, {"error": "Waiting for Chrony"})
         batch = self.history.take()
         self.assertEqual((batch.minutes, batch.cells, batch.series), ({}, {}, {}))
-        self.assertEqual(batch.events, [("clock", START, "")])
+        self.assertEqual(batch.events, [("clock", START, "gap")])
 
     def receiver(self, mode=3, lat=52.0, lon=4.0, pdop=1.8, satellites=()):
         return {"/dev/gps": {"TPV": {"mode": mode, "lat": lat, "lon": lon},
@@ -155,8 +155,8 @@ class HistoryTests(unittest.TestCase):
         values = {name: [v for v in series if v is not None] for name, series in detail["gps"]["/dev/gps"].items()}
         self.assertEqual(values, {"seen": [1.5], "used": [1.0], "seen.0": [1.0], "used.0": [1.0],
                                   "seen.6": [0.5], "used.6": [0.0], "pdop": [2.0], "hdop": [1.1]})
-        self.assertEqual(detail["step"], 300)
-        self.assertEqual(detail["start"] + 300 * detail["gps"]["/dev/gps"]["pdop"].index(2.0), START)
+        self.assertEqual(detail["step"], 60)
+        self.assertEqual(detail["start"] + 60 * detail["gps"]["/dev/gps"]["pdop"].index(2.0), START)
         network = detail["sources"]["ntp.example"]
         self.assertEqual([[v for v in network[name] if v is not None] for name in ("reach", "offset", "error")],
                          [[0.5], [4e-4], [2e-3]])
@@ -169,7 +169,7 @@ class HistoryTests(unittest.TestCase):
         self.clock.now = START + 660
         self.assertTrue(self.history.flush())
         tracks = {track["key"]: track for track in self.published()["timeline"]["tracks"]}
-        self.assertEqual(tracks["clock"]["segments"][1:], [[START, "PPS"], [START + 600, ""]])
+        self.assertEqual(tracks["clock"]["segments"][1:], [[START, "PPS"], [START + 600, "gap"]])
         self.assertEqual(tracks["fix /dev/gps"]["segments"][1:], [[START, "3D"], [START + 600, "2D"]])
         self.assertEqual(tracks["fix /dev/gps"]["label"], "/dev/gps")
         records = self.published()["records"]
@@ -219,12 +219,70 @@ class HistoryTests(unittest.TestCase):
         self.assertTrue(self.history.flush())
         self.assertEqual(self.published()["scatter"]["devices"]["/dev/gps"], [[0, 0, 1]])
 
+    def test_two_hour_window_and_weighted_rollup(self):
+        for second, dop in ((0, 1), (5, 2), (60, 3), (120, 6)):
+            self.clock.now = START + second
+            self.history.observe(self.receiver(pdop=dop), {**chrony(), "sources": [
+                {"state": "*", "name": "PPS", "adjusted": dop / 1e6}]})
+        self.clock.now = START + 7201
+        self.assertTrue(self.history.flush())
+        short = self.published()["ranges"][0]
+        detail = short["detail"]
+        self.assertEqual(detail["start"], START + 60)
+        self.assertEqual([row[0] for row in short["points"]], [START + 60, START + 120])
+        self.assertEqual(detail["gps"]["/dev/gps"]["pdop"][:2], [3, 6])
+        self.assertEqual(detail["sources"]["PPS"]["offset"][:2], [3e-6, 6e-6])
+        self.clock.now += 610
+        self.assertTrue(self.history.flush())
+        self.assertEqual(self.history.database.run(
+            "SELECT t, value, samples FROM pisky_series_recent WHERE name = 'pdop'"), [(START, 3.0, 4)])
+
+    def test_records_continue_over_short_restart_and_source_switch(self):
+        timing = {**chrony(), "sources": [{"name": "PPS", "state": "*"}]}
+        self.history.observe(self.receiver(), timing)
+        self.clock.now += 3600
+        self.assertTrue(self.history.flush())
+        self.clock.now += 30
+        later = history.History(self.history.database.target, self.folder.name, host="pi", clock=self.clock)
+        self.addCleanup(later.database.close)
+        later.observe(self.receiver(), timing)
+        self.clock.now += 10
+        later.observe(self.receiver(), {"sources": [{"name": "Tock", "state": "*"}]})
+        self.clock.now += 10
+        later.observe(self.receiver(), {"sources": [], "leap": "Not synchronised"})
+        self.clock.now += 10
+        self.assertTrue(later.flush())
+        records = self.published()["records"]
+        self.assertEqual(records["fix"], [3660, START + 3660, "/dev/gps"])
+        self.assertEqual(records["sync"], [3650, START + 3650, "Multiple sources"])
+
+    def test_removed_receiver_does_not_extend_a_record(self):
+        self.history.observe(self.receiver(), None)
+        self.clock.now += 60
+        self.assertTrue(self.history.flush())
+        later = history.History(self.history.database.target, self.folder.name, host="pi", clock=self.clock)
+        self.addCleanup(later.database.close)
+        for elapsed in (90, 300):
+            self.clock.now = START + elapsed
+            self.assertTrue(later.flush())
+            self.assertEqual(self.published()["records"]["fix"][0], 60)
+            self.assertEqual(self.published()["timeline"]["tracks"][0]["segments"][-1], [START + 60, "gap"])
+
+    def test_missing_query_and_real_loss_are_distinct(self):
+        for index, status in enumerate(({"sources": [{"name": "PPS", "state": "*"}]},
+                                        {"error": "timeout"}, {"sources": [], "leap": "Normal"},
+                                        {"sources": [], "leap": "Not synchronised"})):
+            self.clock.now = START + index * 5
+            self.history.observe({}, status)
+        self.assertEqual([value for _, _, value in self.history.take().events],
+                         ["PPS", "gap", "Synchronized (source unknown)", ""])
+
     def test_settings(self):
         with patch("builtins.print") as printed:
             env = {"HISTORY_DAYS": "soon", "HISTORY_LONG_DAYS": "90", "STATE_DIRECTORY": "/var/lib/pi-sky"}
             made = history.configured("/run/pi-sky", env)
             self.assertEqual((made.days, made.long_days), (7.0, 90.0))
-            self.assertEqual(made.database.target, "/var/lib/pi-sky/history.db")
+            self.assertEqual(Path(made.database.target), Path("/var/lib/pi-sky/history.db"))
             self.assertEqual(printed.call_count, 1)
             self.assertIsNone(history.configured("/run", {"HISTORY_DATABASE": "off"}))
             self.assertIsNone(history.configured("/run", {"HISTORY_DATABASE": "postgres://x/y"}))

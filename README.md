@@ -129,11 +129,11 @@ Run `sudo systemctl restart pi-sky` after editing. A report of zero visible sate
 
 ### History settings
 
-History is on by default and needs no setup. It is kept in a SQLite file at `/var/lib/pi-sky/history.db`, which stays under about 10 MB at the default settings. Change it in `/etc/default/pi-sky`:
+History is on by default and needs no setup. It is kept in a SQLite file at `/var/lib/pi-sky/history.db`, whose size depends on retention and the number of sources. Change it in `/etc/default/pi-sky`:
 
 ```sh
-# Days of detailed history: one-minute clock values, five-minute satellite and source
-# values, the timeline, sky coverage and position scatter. At least 1.
+# Keep clock readings, satellite and source averages, timeline, sky coverage
+# and position scatter for at least one day.
 HISTORY_DAYS=7
 
 # Days of long-term averages: hourly for the clock, daily for the rest. Zero keeps none.
@@ -143,6 +143,10 @@ HISTORY_LONG_DAYS=365
 # Where history is stored. Leave unset for the SQLite file. Use "off" to keep no history.
 HISTORY_DATABASE=mysql://pisky:password@db.example.lan/pisky
 ```
+
+The two-hour view uses one-minute averages for the clock, satellites, DOP and time sources. Hover a chart or timeline to compare the same time across plots. Times mark the start of each bucket. Older satellite and source values use five-minute averages. Existing five-minute data stays sparse until two hours of new readings accumulate.
+
+A failed Chrony query appears as “Not recorded”. A successful report of lost synchronization appears as “Not synchronized”. The longest runs use the recorded timeline, so short collector restarts with the same state preserve continuity. Gaps break a run. A switch between synchronized sources keeps the clock run going.
 
 #### Switching between SQLite and MySQL
 
