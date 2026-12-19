@@ -58,6 +58,10 @@ function draw(id, sats, angled) {
   if(angled){dot(center,5,'#ffbd7e',true);ctx.fillStyle='#ffbd7e';ctx.textAlign='center';ctx.fillText('Receiver',center[0],center[1]+19);}
 }
 function render() {
+  if (!el('history').hidden) {
+    HistoryView.draw();
+    return;
+  }
   if (!el('chrony').hidden) {
     Chrony.render(data.chrony, data.error);
     return;
@@ -106,28 +110,36 @@ async function refresh(){
     document.title=host+' · '+pageTitle;
     el('host').textContent=host;
   }
+  // The collector says whether it keeps history; without it the tab has nothing to show.
+  if(typeof data.history==='boolean') el('history-tab').hidden=!data.history;
   render();setTimeout(refresh,1500);
 }
 el('device').onchange=render;
+const panels = ['gps','chrony','history'];
 function selectPanel(name) {
-  for (const id of ['gps','chrony']) {
+  for (const id of panels) {
     const active = id === name;
     el(id).hidden = !active;
     const tab = el(id+'-tab');
     tab.setAttribute('aria-selected',String(active));
     tab.tabIndex = active ? 0 : -1;
   }
+  HistoryView.show(name === 'history');
   render();
 }
-for (const name of ['gps','chrony']) {
+for (const name of panels) {
   const tab = el(name+'-tab');
   tab.onclick = () => {
     history.replaceState(null,'','#'+name);
     selectPanel(name);
   };
   tab.onkeydown = event => {
-    const other = name === 'gps' ? 'chrony' : 'gps';
-    const next = {ArrowRight:other,ArrowLeft:other,Home:'gps',End:'chrony'}[event.key];
+    const shown = panels.filter(id => !el(id+'-tab').hidden), place = shown.indexOf(name);
+    const next = {
+      ArrowRight: shown[(place + 1) % shown.length],
+      ArrowLeft: shown[(place + shown.length - 1) % shown.length],
+      Home: shown[0], End: shown[shown.length - 1]
+    }[event.key];
     if (!next) return;
     event.preventDefault();
     el(next+'-tab').click();
@@ -135,7 +147,8 @@ for (const name of ['gps','chrony']) {
   };
 }
 function readPanel() {
-  selectPanel(location.hash === '#chrony' ? 'chrony' : 'gps');
+  const name = location.hash.slice(1);
+  selectPanel(panels.includes(name) ? name : 'gps');
 }
 window.addEventListener('hashchange',readPanel);
 window.addEventListener('resize',render);

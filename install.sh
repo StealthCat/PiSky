@@ -72,7 +72,7 @@ remove_all() {
     remove_nginx_site
     remove_nginx_snippet
     reload_nginx
-    echo "PiSky is uninstalled. Settings in /etc/default/pi-sky were kept."
+    echo "PiSky is uninstalled. Settings in /etc/default/pi-sky and history in /var/lib/pi-sky were kept."
 }
 while [ $# -gt 0 ]; do
     case "$1" in

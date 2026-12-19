@@ -6,6 +6,7 @@
 <div role="tablist" aria-label="Monitor">
 <button role="tab" id="gps-tab" aria-controls="gps" aria-selected="true">GPS</button>
 <button role="tab" id="chrony-tab" aria-controls="chrony" aria-selected="false" tabindex="-1">Chrony</button>
+<button role="tab" id="history-tab" aria-controls="history" aria-selected="false" tabindex="-1">History</button>
 </div></header>
 <div id="gps" role="tabpanel" aria-labelledby="gps-tab" tabindex="0">
 <div class="bar"><span id="status" role="status">Connecting…</span><label>Receiver <select id="device" aria-label="Receiver"></select></label></div>
@@ -36,4 +37,20 @@
 </section>
 <section><h2>Clock tracking</h2><dl id="tracking"></dl></section>
 </div></div>
-<script src="tables.js"></script><script src="markers.js"></script><script src="observer.js"></script><script src="chrony.js"></script><script src="app.js"></script></html>
+<div id="history" role="tabpanel" aria-labelledby="history-tab" tabindex="0" hidden>
+<div class="bar"><h2>History</h2><span id="history-status" role="status">Loading history…</span></div>
+<div id="history-reports" hidden>
+<section><div class="bar"><h2>Clock quality</h2><div id="history-range" role="group" aria-label="Period"></div></div>
+<p>How far Chrony's clock strayed from its sources. Gaps mean the clock was not synchronized or nothing was recorded.</p>
+<div class="trend"><h3>Clock correction</h3><p>Offset of the system clock from the selected source · positive means fast</p><canvas id="clock-correction" aria-label="Clock correction over time"></canvas><small id="clock-correction-summary"></small></div>
+<div class="trend"><h3>RMS offset</h3><p>Long-term average size of the offset</p><canvas id="clock-rms" aria-label="RMS offset over time"></canvas><small id="clock-rms-summary"></small></div>
+<div class="trend"><h3>Frequency error</h3><p>How fast or slow the oscillator runs without correction · it follows temperature</p><canvas id="clock-frequency" aria-label="Frequency error over time"></canvas><small id="clock-frequency-summary"></small></div>
+</section>
+<section><div class="bar"><h2>Sky coverage</h2><label>Receiver <select id="coverage-device" aria-label="Receiver for sky coverage"></select></label></div>
+<p>Average signal strength by direction over the last <span id="coverage-days"></span> days · north up, east right · horizon at rim · empty areas had no signals, which shows obstructions</p>
+<canvas id="coverage" aria-label="Average signal strength by sky direction"></canvas>
+<div class="scale"><span>15 dB-Hz · weak</span><div id="coverage-scale"></div><span>strong · 50 dB-Hz</span></div>
+<small id="coverage-summary"></small>
+</section>
+</div><div id="history-tip" hidden></div></div>
+<script src="tables.js"></script><script src="markers.js"></script><script src="observer.js"></script><script src="chrony.js"></script><script src="history.js"></script><script src="app.js"></script></html>

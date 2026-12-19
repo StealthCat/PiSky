@@ -7,3 +7,16 @@
 
 # Seconds a satellite stays listed after gpsd last reported it.
 #SATELLITE_HOLD=30
+
+# Where the History tab keeps its data. The default is a SQLite file,
+# /var/lib/pi-sky/history.db. To use a MySQL or MariaDB server, install the
+# driver with "sudo apt install python3-pymysql", give a line like the one
+# below, and protect the password with "sudo chmod 600 /etc/default/pi-sky".
+# Write HISTORY_DATABASE=off to keep no history.
+#HISTORY_DATABASE=mysql://pisky:password@db.example.lan/pisky
+
+# Days of minute-by-minute clock history and of sky coverage to keep.
+#HISTORY_DAYS=7
+
+# Days of hourly clock history to keep for the long-range chart.
+#HISTORY_LONG_DAYS=365

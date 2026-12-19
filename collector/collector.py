@@ -7,6 +7,7 @@ import socket
 import threading
 import time
 
+import history
 import timing
 
 ROOT = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/pi-sky"))
@@ -30,6 +31,7 @@ def hold_seconds(value, default=30.0):
 
 
 HOLD = hold_seconds(os.environ.get("SATELLITE_HOLD"))
+HISTORY = None
 
 
 def satellite_key(satellite):
@@ -82,8 +84,11 @@ def publish(devices, connected):
         if current:
             result[device] = current
     tmp = ROOT / "state.tmp"
+    chrony = timing.snapshot()
+    if HISTORY is not None:
+        HISTORY.observe(result, chrony)
     report = {"host": socket.gethostname().split(".")[0], "connected": connected,
-              "devices": result, "chrony": timing.snapshot()}
+              "devices": result, "chrony": chrony, "history": HISTORY is not None}
     tmp.write_text(json.dumps(report, allow_nan=False), encoding="utf-8")
     os.replace(tmp, ROOT / "state.json")
 
@@ -126,6 +131,9 @@ def collect():
 
 if __name__ == "__main__":
     threading.Thread(target=timing.monitor, daemon=True).start()
+    HISTORY = history.configured(ROOT)
+    if HISTORY is not None:
+        threading.Thread(target=HISTORY.run, daemon=True).start()
     while True:
         publish({}, False)
         try:
