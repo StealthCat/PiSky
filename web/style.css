@@ -39,3 +39,4 @@ h3{margin:0;font-size:1rem}.trend{margin-top:20px}.trend canvas{display:block;wi
 #satellite-columns button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}#satellite-columns [aria-sort] button{color:#edf6f6}
 #history-tip{position:absolute;z-index:1;pointer-events:none;background:#071118;border:1px solid #41616c;border-radius:7px;padding:7px 10px;font-size:.85rem;box-shadow:0 4px 14px #0008}
 #history-tip strong{font-size:.85rem}#history-tip span{display:block;color:#abc2ca}
+#timeline.with-cursor .strip::after{content:"";position:absolute;top:0;bottom:0;left:var(--cursor);width:1px;background:#fff;box-shadow:0 0 2px #000;pointer-events:none}

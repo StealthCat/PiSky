@@ -19,7 +19,8 @@ FLUSH_SECONDS = 60
 AZ_STEP, EL_STEP = 10, 5
 CLOCK_FIELDS = ("correction", "rms", "frequency", "skew")
 MAX_PENDING_MINUTES = 1440
-SERIES_SECONDS = 300     # Bucket for satellite counts, DOP and per-source values.
+SERIES_SECONDS = 60      # Minute detail for the two-hour charts.
+TRACK_STEP = 300         # Sky path sampling is independent of trend resolution.
 TRACK_SECONDS = 86400    # How long satellite paths across the sky are kept.
 GAP_SECONDS = 180        # A longer silence between flushes is shown as "not recorded".
 SCATTER_CELL = 0.5       # Metres. Position scatter is kept as counts on this grid.
@@ -287,7 +288,7 @@ class History:
         self.clock = clock
         self.lock = threading.Lock()
         self.pending = Pending()
-        self.current = {}     # track -> (value, since) for the fix of each receiver and the clock source
+        self.current = {}     # track -> latest value for the fix of each receiver and the clock source
         self.devices = set()
         self.labels = {}      # source subject -> the name Chrony shows for it
         # Where each antenna is, so the database holds offsets and never coordinates.
@@ -296,6 +297,7 @@ class History:
         self.origins = None
         self.started = clock()
         self.resumed = False
+        self.previous_tracks = {}
         self.last_sample = 0
         self.last_rollup = 0
         self.last_error = None
@@ -320,22 +322,10 @@ class History:
 
     def change(self, track, now, value):
         """Note the state of a timeline track, recording an event when it differs."""
-        value, since = str(value)[:120], None
-        if track in self.current:
-            old, since = self.current[track]
-            if old == value:
-                return
-            self.finish(self.pending, track, old, since, now)
-        self.current[track] = (value, now)
-        self.pending.events.append((track, int(now), value))
-
-    @staticmethod
-    def finish(batch, track, value, since, now):
-        """Offer an unbroken run as a record: time synchronized, or time with a 3D fix."""
-        if track == "clock" and value:
-            batch.record("sync", now - since, now, value)
-        elif track != "clock" and value == "3D":
-            batch.record("fix", now - since, now, track[4:])
+        value = str(value)[:120]
+        if self.current.get(track) != value:
+            self.current[track] = value
+            self.pending.events.append((track, int(now), value))
 
     def observe_clock(self, now, chrony):
         pending = self.pending
@@ -363,6 +353,14 @@ class History:
                     self.add(subject, field, now, source[key])
             if source.get("state") == "*":
                 selected = name
+        # A failed query says nothing about the clock. A successful tracking
+        # report can also precede a source change between the two chronyc calls.
+        if chrony.get("error") or not isinstance(sources, list):
+            selected = "gap"
+        elif chrony.get("leap") == "Not synchronised":
+            selected = ""
+        elif not selected and chrony.get("leap") in ("Normal", "Insert second", "Delete second"):
+            selected = "Synchronized (source unknown)"
         self.change("clock", now, selected)
 
     def observe_device(self, now, elapsed, device, reports):
@@ -409,7 +407,7 @@ class History:
                     self.add(device, name, now, sky[name])
             if mode in (2, 3) and finite(sky.get("pdop")) and 0 < sky["pdop"] < 99:
                 pending.record("pdop", sky["pdop"], now, device)
-            bucket = int(now // SERIES_SECONDS) * SERIES_SECONDS
+            bucket = int(now // TRACK_STEP) * TRACK_STEP
             for key, (gnss, used, az, el, ss) in sats.items():
                 entry = pending.satellites.setdefault((device, key), [gnss, int(now), int(now), 0.0, 0.0, 0.0])
                 entry[2], entry[3] = int(now), max(entry[3], ss)
@@ -465,8 +463,6 @@ class History:
             batch.__dict__.update(mine.__dict__)
             batch.minutes = {t: entry for t, entry in mine.minutes.items() if t < minute}
             batch.series = {key: entry for key, entry in mine.series.items() if key[2] < bucket}
-            for track, (value, since) in self.current.items():
-                self.finish(batch, track, value, since, now)
         # A system with no satellites in a sample adds nothing, so count it against every sample.
         for (subject, name, start), entry in batch.series.items():
             if name.startswith(("seen.", "used.")):
@@ -498,10 +494,18 @@ class History:
         if not self.resumed:
             # If the collector was away, close every timeline track at the last write before it stopped.
             beat = db.run("SELECT t FROM pisky_mark WHERE host = ? AND name = ?", (host, "heartbeat"))
-            if beat and self.started - int(beat[0][0]) > GAP_SECONDS:
+            if beat:
                 tracks = db.run("SELECT DISTINCT track FROM pisky_event WHERE host = ?", (host,))
-                db.run("REPLACE INTO pisky_event (host, track, t, value) VALUES (?, ?, ?, ?)",
-                       [(host, track, int(beat[0][0]), "gap") for (track,) in tracks], many=True)
+                self.previous_tracks = {track: int(beat[0][0]) for (track,) in tracks}
+        # A removed receiver must not accrue a record indefinitely after a restart.
+        previous = self.previous_tracks.copy()
+        for track, t, _ in batch.events:
+            if track in previous and t - previous[track] <= GAP_SECONDS:
+                previous.pop(track)
+        expired = [(host, track, t, "gap") for track, t in previous.items() if now - t > GAP_SECONDS]
+        if expired:
+            db.run("REPLACE INTO pisky_event (host, track, t, value) VALUES (?, ?, ?, ?)", expired, many=True)
+            previous.clear()
         rows = [(host, t, *(entry[i] / entry[-1] for i in range(len(CLOCK_FIELDS))), entry[-1])
                 for t, entry in sorted(batch.minutes.items())]
         if rows:
@@ -553,11 +557,25 @@ class History:
                (host, "heartbeat", 0.0, now, ""))
         db.commit()
         self.resumed = True
+        self.previous_tracks = previous
 
     def maintain(self, now):
         """Fold recent rows into longer ones and drop what is older than the retention."""
         db, host = self.database, self.host
         horizon, long_horizon = int(now - self.days * 86400), int(now - max(self.days, self.long_days) * 86400)
+        # Keep the last two hours at minute resolution. Fold completed older
+        # blocks in this transaction, preserving the weight of incomplete minutes.
+        cutoff = (int(now) - 7200) // 300 * 300
+        lower = max(horizon, (int(self.last_rollup) - 7200) // 300 * 300)
+        blocks = db.run(
+            "SELECT subject, name, t - t % 300, SUM(value * samples) / SUM(samples), SUM(samples) "
+            "FROM pisky_series_recent WHERE host = ? AND t >= ? AND t < ? "
+            "GROUP BY subject, name, t - t % 300 HAVING MAX(t % 300) > 0", (host, lower, cutoff))
+        if blocks:
+            db.run("DELETE FROM pisky_series_recent WHERE host = ? AND t >= ? AND t < ? AND t % 300 <> 0",
+                   (host, lower, cutoff))
+            db.run("REPLACE INTO pisky_series_recent (host, subject, name, t, value, samples) "
+                   "VALUES (?, ?, ?, ?, ?, ?)", [(host, *row) for row in blocks], many=True)
         # Only fold periods whose rows have not started to expire, or a part would replace the whole.
         hours = max(int(now - 26 * 3600) // 3600 * 3600, -(-horizon // 3600) * 3600)
         db.run("REPLACE INTO pisky_clock_hour (host, t, correction, rms, frequency, skew, samples) "
@@ -605,23 +623,23 @@ class History:
         age = 0 if oldest is None else min(now - oldest, kept)
         return [period for index, period in enumerate(PERIODS) if index == 0 or age > PERIODS[index - 1][2]]
 
-    def series(self, table, since, step):
+    def series(self, table, now, since, step):
         rows = self.database.run(
             "SELECT t - t %% %d, AVG(correction), AVG(rms), AVG(frequency), AVG(skew) FROM %s "
-            "WHERE host = ? AND t >= ? GROUP BY t - t %% %d ORDER BY 1" % (step, table, step),
-            (self.host, int(since)))
+            "WHERE host = ? AND t >= ? AND t < ? GROUP BY t - t %% %d ORDER BY 1" % (step, table, step),
+            (self.host, math.ceil(since / step) * step, int(now)))
         tidy = lambda value: None if value is None else float("%.5g" % value)
         return {"step": step, "points": [[int(t), *map(tidy, values)] for t, *values in rows]}
 
     def detail(self, table, now, since, step):
         """Satellite counts, DOP and per-source values on one shared time axis."""
-        start = int(since) // step * step
-        count = int(now - start) // step + 1
+        start = math.ceil(since / step) * step
+        count = max(0, math.ceil((int(now) - start) / step))
         gps, sources = {}, {}
         for subject, name, t, value in self.database.run(
                 "SELECT subject, name, t - t %% %d, SUM(value * samples) / SUM(samples) FROM %s "
-                "WHERE host = ? AND t >= ? GROUP BY subject, name, t - t %% %d" % (step, table, step),
-                (self.host, start)):
+                "WHERE host = ? AND t >= ? AND t < ? GROUP BY subject, name, t - t %% %d" % (step, table, step),
+                (self.host, start, int(now))):
             index = (int(t) - start) // step
             if value is None or not 0 <= index < count:
                 continue
@@ -632,17 +650,40 @@ class History:
             group.setdefault(name, [None] * count)[index] = float("%.4g" % float(value))
         return {"start": start, "step": step, "gps": gps, "sources": sources}
 
-    def timeline(self, now, since):
+    def timeline(self, now, since, records):
         events = {}
         for track, t, value in self.database.run(
                 "SELECT track, t, value FROM pisky_event WHERE host = ? ORDER BY track, t", (self.host,)):
-            events.setdefault(track, []).append((max(int(t), int(since)), value))
+            changes = events.setdefault(track, [])
+            if t <= now and (not changes or changes[-1][1] != value):
+                changes.append((int(t), value))
+        # Until a track returns, show only the time actually observed.
+        for track, beat in self.previous_tracks.items():
+            if events.get(track) and events[track][-1][1] != "gap":
+                events[track].append((beat, "gap"))
         result = []
+        original = records.copy()
         for track, changes in sorted(events.items()):
+            # Use the same unthinned transitions as the timeline, including
+            # runs spanning short restarts and switches between healthy sources.
+            key = "sync" if track == "clock" else "fix"
+            start = None
+            for t, value in changes + [(int(now), "gap")]:
+                active = value not in ("", "gap") if key == "sync" else value == "3D"
+                if active and start is None:
+                    start, detail = t, value if key == "sync" else track[4:]
+                elif active and key == "sync" and value != detail:
+                    detail = "Multiple sources"
+                elif not active and start is not None:
+                    duration = t - start
+                    if duration > records.get(key, [0])[0]:
+                        records[key] = [duration, t, detail]
+                    start = None
             # Only a track that flaps is thinned, to changes far enough apart to draw.
             limit = (now - since) / 1500 if len(changes) > 1500 else 0
             segments = [[int(since), "gap"]]
             for t, value in changes:
+                t = max(int(since), t)
                 if t - segments[-1][0] <= limit:
                     segments[-1][1] = value
                 else:
@@ -652,6 +693,10 @@ class History:
             if any(value != "gap" for _, value in segments):
                 result.append({"key": track, "label": "Clock source" if track == "clock" else track[4:],
                                "segments": segments})
+        for key in ("sync", "fix"):
+            if records.get(key) != original.get(key):
+                self.database.run("REPLACE INTO pisky_mark (host, name, value, t, detail) "
+                                  "VALUES (?, ?, ?, ?, ?)", (self.host, "record:" + key, *records[key]))
         return result
 
     def report(self, now):
@@ -663,10 +708,11 @@ class History:
             recent = seconds <= span
             clock, values = ("pisky_clock_minute", "pisky_series_recent") if recent else \
                 ("pisky_clock_hour", "pisky_series_day")
+            resolution = SERIES_SECONDS if key == "2h" else 300
             ranges.append({"key": key, "label": label, "seconds": seconds,
-                           **self.series(clock, now - seconds, spacing(seconds, 60 if recent else 3600)),
-                           "detail": self.detail(values, now, now - seconds,
-                                                 spacing(seconds, SERIES_SECONDS if recent else 86400))})
+                           **self.series(clock, now, int(now) - seconds, spacing(seconds, 60 if recent else 3600)),
+                           "detail": self.detail(values, now, int(now) - seconds,
+                                                 spacing(seconds, resolution if recent else 86400))})
         sky, first_day = {}, int((now - span) // 86400)
         for device, az, el, total, samples, peak in db.run(
                 "SELECT device, az, el, SUM(total), SUM(samples), MAX(peak) FROM pisky_sky_day "
@@ -691,14 +737,14 @@ class History:
             scatter.setdefault(device, []).append([int(x), int(y), int(samples)])
         records = {name[7:]: [float(value), int(t), detail] for name, value, t, detail in db.run(
             "SELECT name, value, t, detail FROM pisky_mark WHERE host = ? AND name LIKE 'record:%'", (host,))}
-        timeline = self.timeline(now, now - span)
+        timeline = self.timeline(int(now), int(now - span), records)
         db.commit()
         return {"generated": int(now), "host": host, "store": db.describe(), "days": self.days,
                 "fields": list(CLOCK_FIELDS), "ranges": ranges,
                 "sky": {"azStep": AZ_STEP, "elStep": EL_STEP, "devices": sky},
                 "timeline": {"seconds": int(span), "tracks": timeline},
                 "satellites": satellites,
-                "tracks": {"seconds": TRACK_SECONDS, "step": SERIES_SECONDS, "devices": tracks},
+                "tracks": {"seconds": TRACK_SECONDS, "step": TRACK_STEP, "devices": tracks},
                 "scatter": {"cell": SCATTER_CELL, "devices": scatter},
                 "records": records}
 
