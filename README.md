@@ -53,7 +53,7 @@ Open **Chrony** or bookmark the dashboard URL with `#chrony` appended. Start wit
 
 ### History
 
-The History tab shows what the clock, the satellites and the position did over time. Buttons switch between the last 24 hours, the retention period and a year of long-term averages.
+The History tab shows what the clock, the satellites and the position did over time. Buttons switch between the last 24 hours, the retention period and a year of long-term averages. The year button appears once PiSky has stored more than the retention period covers.
 
 ![History tab showing records, a timeline of the clock source and position fix over seven days, and the clock correction chart](docs/screenshots/history.png)
 

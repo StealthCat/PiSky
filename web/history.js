@@ -516,13 +516,24 @@ const HistoryView = (() => {
     drawScatter();
   }
 
+  // The long period is offered once it holds a whole step older than the detailed one shows.
+  function periods(report) {
+    const cutoff = report.generated - report.days * 86400;
+    return report.ranges.filter(r => {
+      if (r.key !== 'long') return true;
+      if (r.points.some(p => p[0] + r.step <= cutoff)) return true;
+      const full = Math.floor((cutoff - r.detail.start) / r.detail.step);
+      return [r.detail.gps, r.detail.sources].flatMap(Object.values).flatMap(Object.values)
+        .some(values => Array.isArray(values) && values.slice(0, Math.max(full, 0)).some(v => v !== null));
+    });
+  }
+
   function render(problem) {
     const status = get('history-status'), body = get('history-reports');
     const message = problem || report?.error || (!report && 'Loading history…');
     body.hidden = Boolean(message);
     get('history-controls').hidden = Boolean(message);
-    status.textContent = message || 'Stored in ' + report.store + ' · detail kept for ' + report.days + ' days';
-    status.className = message ? '' : 'synced';
+    status.textContent = message || '';
     if (message) return;
     if (!report.ranges.some(r => r.key === range)) range = report.ranges[0].key;
     get('history-range').replaceChildren(...report.ranges.map(r => {
@@ -555,7 +566,10 @@ const HistoryView = (() => {
       const response = await fetch('history.json', {cache:'no-store'});
       if (response.status === 404) problem = 'History is switched off, or the collector has not written it yet.';
       else if (!response.ok) throw Error();
-      else report = await response.json();
+      else {
+        report = await response.json();
+        if (report.ranges) report.ranges = periods(report);
+      }
     } catch {
       problem = 'History is unavailable.';
     } finally {
@@ -580,6 +594,6 @@ const HistoryView = (() => {
     get('history-device').onchange = event => { device = event.target.value; hover = null; render(); };
     get('coverage-scale').replaceChildren(...ramp.map(step => { const block = make('i'); block.style.background = step; return block; }));
   }
-  return {show, draw, ticks, scaleFor, color, ramp, span, spread};
+  return {show, draw, ticks, scaleFor, color, ramp, span, spread, periods};
 })();
 if (typeof module !== 'undefined') module.exports = HistoryView;
