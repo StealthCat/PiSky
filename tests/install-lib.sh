@@ -49,20 +49,24 @@ menu_moves_history() {
     sudo systemctl start mysql || sudo systemctl start mariadb
     admin="sudo mysql"
     if ! $admin -e 'SELECT 1' >/dev/null 2>&1; then admin="mysql -uroot -proot"; fi
-    $admin -e "DROP DATABASE IF EXISTS pisky; CREATE DATABASE pisky;"
+    # The menu's default database: the user name, then this machine's short host name.
+    db="pisky_$(hostname | cut -d. -f1)"
+    # It does not exist yet, so the menu has to create it.
+    $admin -e "DROP DATABASE IF EXISTS \`$db\`;"
     for from in localhost 127.0.0.1; do
         $admin -e "DROP USER IF EXISTS 'pisky'@'$from'; CREATE USER 'pisky'@'$from' IDENTIFIED BY 'p@ss w0rd';
-            GRANT ALL ON pisky.* TO 'pisky'@'$from';"
+            GRANT ALL ON \`$db\`.* TO 'pisky'@'$from';"
     done
-    # Answers: MySQL, server, port, database, user, password, copy, quit.
+    # Answers: MySQL, server, port, user, database, password, copy, quit.
     printf '%s\n' 1 127.0.0.1 '' '' '' 'p@ss w0rd' y q | sudo ./install.sh --configure | tee /tmp/menu
+    grep -F 'The database did not exist, so it was created.' /tmp/menu
     grep -E 'Copied [1-9][0-9]* rows?\.' /tmp/menu
     if grep -F 'p@ss' /tmp/menu; then exit 1; fi
-    sudo grep -Fx 'HISTORY_DATABASE=mysql://pisky:p%40ss%20w0rd@127.0.0.1/pisky' /etc/default/pi-sky
+    sudo grep -Fx "HISTORY_DATABASE=mysql://pisky:p%40ss%20w0rd@127.0.0.1/$db" /etc/default/pi-sky
     test "$(sudo stat -c %a /etc/default/pi-sky)" = 600
     systemctl is-active pi-sky
     stored_in "$1" 'MySQL on 127.0.0.1'
-    test "$($admin -N -e 'SELECT COUNT(*) FROM pisky.pisky_mark')" -gt 0
+    test "$($admin -N -e "SELECT COUNT(*) FROM \`$db\`.pisky_mark")" -gt 0
     printf '%s\n' 2 y q | sudo ./install.sh --configure | tee /tmp/menu
     grep -E 'Copied [1-9][0-9]* rows?\.' /tmp/menu
     if sudo grep -E '^HISTORY_DATABASE=' /etc/default/pi-sky; then exit 1; fi

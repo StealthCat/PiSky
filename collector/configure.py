@@ -185,15 +185,16 @@ class Menu:
                 self.say("The install failed. Run: sudo apt install python3-pymysql python3-cryptography")
                 return
             importlib.invalidate_caches()
-        old = urlsplit(target) if target and target.startswith("mysql://") else urlsplit("mysql://pisky@/pisky")
+        old = urlsplit(target) if target and target.startswith("mysql://") else urlsplit("mysql://pisky@")
         self.say("Give the database and a user that may create tables in it.")
         host = self.ask("Server name or address", old.hostname or "")
         if not host:
             self.say("A server is needed. Nothing was changed.")
             return
         port = self.ask("Port", str(old.port or 3306))
-        name = self.ask("Database", unquote(old.path.lstrip("/")) or "pisky")
         user = self.ask("User", unquote(old.username or "") or "pisky")
+        # A database of its own for each Pi, unless one is configured already.
+        name = self.ask("Database", unquote(old.path.lstrip("/")) or "%s_%s" % (user, this_host()))
         password = self.secret("Password (not shown): ")
         if not port.isdigit():
             self.say("The port must be a number. Nothing was changed.")
@@ -216,18 +217,23 @@ class Menu:
         if new is not None:
             destination = history.Database(new)
             try:
-                destination.connect()
+                destination.connect(create=True)
             except Exception as error:
                 self.say("Cannot open %s." % describe(new))
                 self.say("  %s: %s" % (type(error).__name__, error))
                 if destination.mysql:
+                    parts = urlsplit(new)
+                    name = "`%s`" % unquote(parts.path.lstrip("/")).replace("`", "``")
+                    user = "'%s'@'%%'" % unquote(parts.username or "").replace("'", "''")
                     self.say("On the database server, a database and user can be made with:")
-                    self.say("  CREATE DATABASE pisky;")
-                    self.say("  CREATE USER 'pisky'@'%' IDENTIFIED BY 'a password';")
-                    self.say("  GRANT ALL ON pisky.* TO 'pisky'@'%';")
+                    self.say("  CREATE DATABASE %s;" % name)
+                    self.say("  CREATE USER %s IDENTIFIED BY 'a password';" % user)
+                    self.say("  GRANT ALL ON %s.* TO %s;" % (name, user))
                 self.say("Nothing was changed.")
                 destination.close()
                 return
+            if destination.created:
+                self.say("The database did not exist, so it was created.")
             self.say("Connected to %s." % describe(new))
         copy = old is not None and new is not None and self.yes("Copy the history kept so far into it?")
         running = service("is-active")

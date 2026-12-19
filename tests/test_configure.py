@@ -108,9 +108,17 @@ class ConfigureTests(unittest.TestCase):
 
     def test_a_database_that_cannot_be_reached_changes_nothing(self):
         with patch.object(history.Database, "connect", side_effect=OSError("refused")), \
-                patch("importlib.util.find_spec", return_value=object()):
+                patch("importlib.util.find_spec", return_value=object()), \
+                patch.object(configure, "this_host", return_value="tock"):
             said = self.menu("1", "db.lan", "", "", "", "secret", "q")
-        self.assertIn("Cannot open MySQL database pisky on db.lan, as user pisky.", said)
+        self.assertIn("Cannot open MySQL database pisky_tock on db.lan, as user pisky.", said)
+        self.assertIn("  GRANT ALL ON `pisky_tock`.* TO 'pisky'@'%';", said)
+        # The database is named after the user that was given, then this Pi.
+        with patch.object(history.Database, "connect", side_effect=OSError("refused")), \
+                patch("importlib.util.find_spec", return_value=object()), \
+                patch.object(configure, "this_host", return_value="tock"):
+            said = self.menu("1", "db.lan", "", "sky", "", "secret", "q")
+        self.assertIn("Cannot open MySQL database sky_tock on db.lan, as user sky.", said)
         self.assertIn("Nothing was changed.", said)
         self.assertNotIn("secret", said)
         self.assertNotIn("HISTORY_DATABASE", configure.read_settings())
