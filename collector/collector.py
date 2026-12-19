@@ -12,6 +12,8 @@ import timing
 ROOT = Path(os.environ.get("RUNTIME_DIRECTORY", "/run/pi-sky"))
 DEVICE = os.environ.get("GPSD_DEVICE", "")
 MAX_AGE = 20
+# Checked once per start, so installing or removing Chrony needs a service restart.
+CHRONY = timing.installed()
 
 
 def hold_seconds(value, default=30.0):
@@ -83,7 +85,9 @@ def publish(devices, connected):
             result[device] = current
     tmp = ROOT / "state.tmp"
     report = {"host": socket.gethostname().split(".")[0], "connected": connected,
-              "devices": result, "chrony": timing.snapshot()}
+              "devices": result}
+    if CHRONY:
+        report["chrony"] = timing.snapshot()
     tmp.write_text(json.dumps(report, allow_nan=False), encoding="utf-8")
     os.replace(tmp, ROOT / "state.json")
 
@@ -125,7 +129,8 @@ def collect():
 
 
 if __name__ == "__main__":
-    threading.Thread(target=timing.monitor, daemon=True).start()
+    if CHRONY:
+        threading.Thread(target=timing.monitor, daemon=True).start()
     while True:
         publish({}, False)
         try:

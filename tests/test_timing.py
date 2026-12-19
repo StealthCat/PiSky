@@ -79,6 +79,15 @@ class TimingTests(unittest.TestCase):
                 self.assertFalse(timing.mark_noselect(sources[3:4], [])[0]["noselect"])
         self.assertEqual(timing.noselect_sources(["/nonexistent"]), (set(), set()))
 
+    def test_installed_looks_for_chronyc(self):
+        with tempfile.TemporaryDirectory() as folder, patch("timing.PATH", folder):
+            self.assertFalse(timing.installed())
+            client = os.path.join(folder, "chronyc")
+            with open(client, "w") as file:
+                file.write("#!/bin/sh\n")
+            os.chmod(client, 0o755)
+            self.assertTrue(timing.installed())
+
     def test_missing_and_invalid_reports(self):
         with patch("timing.query", side_effect=FileNotFoundError):
             self.assertIn("error", timing.read_status())
