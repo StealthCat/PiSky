@@ -217,7 +217,7 @@ class Menu:
         if new is not None:
             destination = history.Database(new)
             try:
-                destination.connect()
+                destination.connect(create=True)
             except Exception as error:
                 self.say("Cannot open %s." % describe(new))
                 self.say("  %s: %s" % (type(error).__name__, error))
@@ -232,6 +232,8 @@ class Menu:
                 self.say("Nothing was changed.")
                 destination.close()
                 return
+            if destination.created:
+                self.say("The database did not exist, so it was created.")
             self.say("Connected to %s." % describe(new))
         copy = old is not None and new is not None and self.yes("Copy the history kept so far into it?")
         running = service("is-active")

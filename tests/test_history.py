@@ -239,6 +239,37 @@ class HistoryTests(unittest.TestCase):
                     history.Database("mysql://u:p@db.lan/pisky").connect()
                 self.assertEqual(raised.exception.args[0], shown)
 
+    def test_a_missing_mysql_database_is_created_only_on_request(self):
+        class MySQLError(Exception):
+            pass
+        class Connection:
+            description = None
+            def cursor(self): return self
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def execute(self, statement, values=()): ran.append(statement)
+            def close(self): pass
+            def commit(self): pass
+        def connect(**settings):
+            if settings["database"] and not any(s.startswith("CREATE DATABASE") for s in ran):
+                raise MySQLError(*missing)
+            return Connection()
+        driver = types.SimpleNamespace(connect=connect, err=types.SimpleNamespace(MySQLError=MySQLError))
+        with patch.dict(sys.modules, {"pymysql": driver}):
+            ran, missing = [], (1049, "Unknown database")
+            with self.assertRaises(MySQLError):
+                history.Database("mysql://u:p@db.lan/pi%60sky").connect()
+            self.assertEqual(ran, [])
+            database = history.Database("mysql://u:p@db.lan/pi%60sky")
+            database.connect(create=True)
+            self.assertEqual(ran[0], "CREATE DATABASE IF NOT EXISTS `pi``sky` CHARACTER SET utf8mb4")
+            self.assertTrue(database.created)
+            # Another refusal, such as a wrong password, is not a reason to create anything.
+            ran, missing = [], (1045, "Access denied")
+            with self.assertRaises(MySQLError):
+                history.Database("mysql://u:p@db.lan/pisky").connect(create=True)
+            self.assertEqual(ran, [])
+
     def test_mysql_statements_use_its_placeholders(self):
         class Cursor:
             description = None

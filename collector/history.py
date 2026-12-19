@@ -94,6 +94,7 @@ class Database:
         self.target = target
         self.mysql = target.startswith("mysql://")
         self.connection = None
+        self.created = False   # whether connect() had to make the MySQL database
 
     def describe(self):
         if not self.mysql:
@@ -101,7 +102,8 @@ class Database:
         parts = urlsplit(self.target)
         return "MySQL on %s" % (parts.hostname or "localhost")
 
-    def connect(self):
+    def connect(self, create=False):
+        """Open the store and make its tables. With create, also make a missing MySQL database."""
         if self.connection is not None:
             return
         if self.mysql:
@@ -123,18 +125,37 @@ class Database:
             encrypted = ssl.create_default_context()
             encrypted.check_hostname = False
             encrypted.verify_mode = ssl.CERT_NONE
-            try:
-                self.connection = pymysql.connect(ssl=encrypted, **settings)
-            except pymysql.err.MySQLError as error:
-                # This server has no TLS: a newer PyMySQL says so itself (2026), and an older
-                # one asks for TLS regardless, which the server calls a bad handshake (1043).
-                if not error.args or error.args[0] not in (2026, 1043):
-                    raise
+
+            def reach(settings):
                 try:
-                    self.connection = pymysql.connect(**settings)
-                except pymysql.err.MySQLError as plain:
-                    # 3159: the server demands TLS after all, so the failed TLS attempt is the cause.
-                    raise error if plain.args and plain.args[0] == 3159 else plain
+                    return pymysql.connect(ssl=encrypted, **settings)
+                except pymysql.err.MySQLError as error:
+                    # This server has no TLS: a newer PyMySQL says so itself (2026), and an older
+                    # one asks for TLS regardless, which the server calls a bad handshake (1043).
+                    if not error.args or error.args[0] not in (2026, 1043):
+                        raise
+                    try:
+                        return pymysql.connect(**settings)
+                    except pymysql.err.MySQLError as plain:
+                        # 3159: the server demands TLS after all, so the failed TLS attempt is the cause.
+                        raise error if plain.args and plain.args[0] == 3159 else plain
+
+            try:
+                self.connection = reach(settings)
+            except pymysql.err.MySQLError as missing:
+                # 1049: the server has no database of this name.
+                if not create or not missing.args or missing.args[0] != 1049:
+                    raise
+                server = reach({**settings, "database": None})
+                try:
+                    with server.cursor() as cursor:
+                        cursor.execute("CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4"
+                                       % name.replace("`", "``"))
+                    server.commit()
+                finally:
+                    server.close()
+                self.connection = reach(settings)
+                self.created = True
         else:
             path = Path(self.target)
             path.parent.mkdir(parents=True, exist_ok=True)

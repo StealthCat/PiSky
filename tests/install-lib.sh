@@ -51,13 +51,15 @@ menu_moves_history() {
     if ! $admin -e 'SELECT 1' >/dev/null 2>&1; then admin="mysql -uroot -proot"; fi
     # The menu's default database: the user name, then this machine's short host name.
     db="pisky_$(hostname | cut -d. -f1)"
-    $admin -e "DROP DATABASE IF EXISTS \`$db\`; CREATE DATABASE \`$db\`;"
+    # It does not exist yet, so the menu has to create it.
+    $admin -e "DROP DATABASE IF EXISTS \`$db\`;"
     for from in localhost 127.0.0.1; do
         $admin -e "DROP USER IF EXISTS 'pisky'@'$from'; CREATE USER 'pisky'@'$from' IDENTIFIED BY 'p@ss w0rd';
             GRANT ALL ON \`$db\`.* TO 'pisky'@'$from';"
     done
     # Answers: MySQL, server, port, user, database, password, copy, quit.
     printf '%s\n' 1 127.0.0.1 '' '' '' 'p@ss w0rd' y q | sudo ./install.sh --configure | tee /tmp/menu
+    grep -F 'The database did not exist, so it was created.' /tmp/menu
     grep -E 'Copied [1-9][0-9]* rows?\.' /tmp/menu
     if grep -F 'p@ss' /tmp/menu; then exit 1; fi
     sudo grep -Fx "HISTORY_DATABASE=mysql://pisky:p%40ss%20w0rd@127.0.0.1/$db" /etc/default/pi-sky
