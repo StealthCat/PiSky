@@ -36,6 +36,6 @@ h3{margin:0;font-size:1rem}.trend{margin-top:20px}.trend canvas{display:block;wi
 .dome{display:block;width:min(100%,520px);aspect-ratio:1;margin:12px auto}
 .scale{display:flex;align-items:center;justify-content:center;gap:10px;font-size:.85rem;color:#abc2ca;margin-bottom:8px}
 .scale span{white-space:nowrap}#coverage-scale{display:flex;flex:0 1 260px;min-width:40px;height:12px;border-radius:3px;overflow:hidden}#coverage-scale i{flex:1}
-#history summary{cursor:pointer;font-weight:600}#history details[open] summary{margin-bottom:10px}
+#satellite-columns button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}#satellite-columns [aria-sort] button{color:#edf6f6}
 #history-tip{position:absolute;z-index:1;pointer-events:none;background:#071118;border:1px solid #41616c;border-radius:7px;padding:7px 10px;font-size:.85rem;box-shadow:0 4px 14px #0008}
 #history-tip strong{font-size:.85rem}#history-tip span{display:block;color:#abc2ca}

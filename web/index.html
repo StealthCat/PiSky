@@ -78,10 +78,10 @@
 <canvas id="scatter" class="dome" aria-label="Spread of position fixes around their average"></canvas>
 <small id="scatter-summary"></small>
 </section>
-<section><details><summary>Every satellite seen (<span id="satellite-count">0</span>)</summary>
+<section><div class="bar"><h2>Every satellite seen (<span id="satellite-count">0</span>)</h2><small>Select a column heading to sort by it</small></div>
 <div class="table" tabindex="0" aria-label="Satellite history"><table>
-<thead><tr><th>Satellite</th><th>First seen</th><th>Last seen</th><th>Peak C/N₀</th><th>Time in fix</th><th>Time in view</th></tr></thead>
-<tbody id="satellite-history"></tbody></table></div></details>
+<thead><tr id="satellite-columns"><th>Satellite</th><th>First seen</th><th>Last seen</th><th>Peak C/N₀</th><th>Time in fix</th><th>Time in view</th></tr></thead>
+<tbody id="satellite-history"></tbody></table></div>
 </section>
 </div><div id="history-tip" hidden></div></div>
 <script src="tables.js"></script><script src="markers.js"></script><script src="observer.js"></script><script src="chrony.js"></script><script src="history.js"></script><script src="app.js"></script></html>
