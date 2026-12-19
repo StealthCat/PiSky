@@ -193,8 +193,8 @@ class Menu:
             return
         port = self.ask("Port", str(old.port or 3306))
         user = self.ask("User", unquote(old.username or "") or "pisky")
-        # A database of its own for each Pi, unless one is configured already.
-        name = self.ask("Database", unquote(old.path.lstrip("/")) or "%s_%s" % (user, this_host()))
+        # A database of its own for each Pi, in lowercase, unless one is configured already.
+        name = self.ask("Database", unquote(old.path.lstrip("/")) or ("%s_%s" % (user, this_host())).lower())
         password = self.secret("Password (not shown): ")
         if not port.isdigit():
             self.say("The port must be a number. Nothing was changed.")
