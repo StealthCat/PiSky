@@ -27,7 +27,7 @@ const HistoryView = (() => {
   const fraction = (time, start, end) => (time - start) / (end - start);
   const inWindow = (t, spec) => t >= spec.start && t < spec.end;
   let timelineFrame = null;
-  let sorting = {column: 4, descending: true};  // The satellite table starts with the longest time in the fix.
+  let sorting = {column: 0, descending: false};
   let report = null, range = '24h', device = '', timer = null, hover = null, loading = false;
   let trackLayout = null, scatterLayout = null;
 
@@ -404,7 +404,8 @@ const HistoryView = (() => {
   // Satellites ordered by a table column: 0 is the name, 1 to 5 the values after it.
   function sortSatellites(list, column, descending) {
     const order = column === 0
-      ? (a, b) => satelliteName(a[0]).localeCompare(satelliteName(b[0]), undefined, {numeric: true})
+      ? (a, b) => systemName(a[1]).localeCompare(systemName(b[1])) ||
+          satelliteName(a[0]).localeCompare(satelliteName(b[0]), undefined, {numeric: true})
       : (a, b) => a[column + 1] - b[column + 1];
     return list.slice().sort((a, b) => (descending ? -1 : 1) * order(a, b));
   }
