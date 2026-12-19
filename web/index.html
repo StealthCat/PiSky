@@ -38,19 +38,50 @@
 <section><h2>Clock tracking</h2><dl id="tracking"></dl></section>
 </div></div>
 <div id="history" role="tabpanel" aria-labelledby="history-tab" tabindex="0" hidden>
-<div class="bar"><h2>History</h2><span id="history-status" role="status">Loading history…</span></div>
+<div class="bar"><span id="history-status" role="status">Loading history…</span>
+<div id="history-controls" class="bar" hidden><label>Receiver <select id="history-device" aria-label="Receiver for history"></select></label><div id="history-range" role="group" aria-label="Period"></div></div></div>
 <div id="history-reports" hidden>
-<section><div class="bar"><h2>Clock quality</h2><div id="history-range" role="group" aria-label="Period"></div></div>
+<div class="metrics" id="records"></div>
+<section><h2>Fix and clock timeline</h2><p>When the position fix and the selected time source changed. Hover a bar for the times.<span id="timeline-note"></span></p><div id="timeline"></div></section>
+<section><h2>Clock quality</h2>
 <p>How far Chrony's clock strayed from its sources. Gaps mean the clock was not synchronized or nothing was recorded.</p>
 <div class="trend"><h3>Clock correction</h3><p>Offset of the system clock from the selected source · positive means fast</p><canvas id="clock-correction" aria-label="Clock correction over time"></canvas><small id="clock-correction-summary"></small></div>
 <div class="trend"><h3>RMS offset</h3><p>Long-term average size of the offset</p><canvas id="clock-rms" aria-label="RMS offset over time"></canvas><small id="clock-rms-summary"></small></div>
 <div class="trend"><h3>Frequency error</h3><p>How fast or slow the oscillator runs without correction · it follows temperature</p><canvas id="clock-frequency" aria-label="Frequency error over time"></canvas><small id="clock-frequency-summary"></small></div>
+<div class="trend"><h3>Skew</h3><p>Uncertainty of the frequency estimate · lower is steadier</p><canvas id="clock-skew" aria-label="Frequency skew over time"></canvas><small id="clock-skew-summary"></small></div>
 </section>
-<section><div class="bar"><h2>Sky coverage</h2><label>Receiver <select id="coverage-device" aria-label="Receiver for sky coverage"></select></label></div>
-<p>Average signal strength by direction over the last <span id="coverage-days"></span> days · north up, east right · horizon at rim · empty areas had no signals, which shows obstructions</p>
-<canvas id="coverage" aria-label="Average signal strength by sky direction"></canvas>
+<section><h2>Satellites and geometry</h2>
+<div class="trend"><h3>Satellites</h3><p>Satellites used in the fix, stacked by system, under the line of all satellites in view</p><canvas id="sat-count" aria-label="Satellites used by system and satellites in view over time"></canvas><div id="sat-count-legend" class="legend"></div></div>
+<div class="trend"><h3>Dilution of precision</h3><p>Lower means better geometry</p><canvas id="dop-history" aria-label="Position and horizontal dilution of precision over time"></canvas><div id="dop-history-legend" class="legend"></div></div>
+</section>
+<section><div class="bar"><h2>Time sources</h2><small>Sorted by error, smallest first · each trend has its own scale</small></div>
+<div class="table" tabindex="0" aria-label="Chrony time source history"><table>
+<thead><tr><th>Source</th><th>Mean offset</th><th>Offset range</th><th>Mean ± error</th><th>Reach</th><th>Offset trend</th></tr></thead>
+<tbody id="source-history"></tbody></table></div>
+<p id="source-history-empty" hidden>No source measurements in this period yet.</p>
+</section>
+<div class="plots">
+<section><h2>Sky coverage</h2>
+<p>Average signal strength by direction over the last <span class="history-days"></span> days · north up, east right · empty areas had no signals, which shows obstructions</p>
+<canvas id="coverage" class="dome" aria-label="Average signal strength by sky direction"></canvas>
 <div class="scale"><span>15 dB-Hz · weak</span><div id="coverage-scale"></div><span>strong · 50 dB-Hz</span></div>
 <small id="coverage-summary"></small>
+</section>
+<section><h2>Satellite tracks</h2>
+<p>Paths across the sky over the last 24 hours · thick while used in the fix, thin while only in view · a mark shows where each satellite is now</p>
+<canvas id="tracks" class="dome" aria-label="Satellite paths across the sky. The satellites are listed in the table below."></canvas>
+<div id="tracks-legend" class="legend"></div>
+</section>
+</div>
+<section><h2>Position scatter</h2>
+<p>Where fixes fell around their average over the last <span class="history-days"></span> days, for a fixed antenna · lighter squares hold more fixes · only distances are stored, not coordinates</p>
+<canvas id="scatter" class="dome" aria-label="Spread of position fixes around their average"></canvas>
+<small id="scatter-summary"></small>
+</section>
+<section><details><summary>Every satellite seen (<span id="satellite-count">0</span>)</summary>
+<div class="table" tabindex="0" aria-label="Satellite history"><table>
+<thead><tr><th>Satellite</th><th>First seen</th><th>Last seen</th><th>Peak C/N₀</th><th>Time in fix</th><th>Time in view</th></tr></thead>
+<tbody id="satellite-history"></tbody></table></div></details>
 </section>
 </div><div id="history-tip" hidden></div></div>
 <script src="tables.js"></script><script src="markers.js"></script><script src="observer.js"></script><script src="chrony.js"></script><script src="history.js"></script><script src="app.js"></script></html>

@@ -53,12 +53,18 @@ Open **Chrony** or bookmark the dashboard URL with `#chrony` appended. Start wit
 
 ### History
 
-The History tab shows how the clock and the sky behaved over time:
+The History tab shows what the clock, the satellites and the position did over time. Buttons switch between the last 24 hours, the retention period and a year of long-term averages.
 
-- **Clock quality** charts Chrony's clock correction, RMS offset and frequency error over the last 24 hours, the retention period, and a year of hourly averages. A gap in a line means the clock was not synchronized or the collector was not running.
+- **Records** lists the most satellites used, the best position DOP, the strongest signal, and the longest unbroken 3D fix and synchronized clock.
+- **Fix and clock timeline** shows when the fix changed between none, 2D and 3D, and when Chrony changed its selected source or lost synchronization, with the share of time in each state. Time when the collector was not running is marked as not recorded.
+- **Clock quality** charts Chrony's clock correction, RMS offset, frequency error and skew. A gap in a line means the clock was not synchronized or the collector was not running.
+- **Satellites and geometry** charts the satellites used in the fix by system against all satellites in view, and the position and horizontal DOP.
+- **Time sources** compares each Chrony source: mean offset, offset range, error and reach, with a small trend of the offset.
 - **Sky coverage** maps average signal strength by direction, in cells of 10° of azimuth by 5° of elevation. Directions that stay empty after a few days are blocked by buildings, trees or the antenna's surroundings.
+- **Satellite tracks** draws each satellite's path across the sky over the last 24 hours, and a table lists when each satellite was first and last seen, its peak signal and its time in the fix.
+- **Position scatter** shows how far fixes fall from their average, with the distances that contain half and 95% of them. It is meant for a fixed antenna and starts again if the antenna moves more than 200 m.
 
-The collector averages its five-second samples into one row a minute and writes them once a minute. See [History settings](#history-settings) for retention and the database.
+The collector samples every five seconds, averages the samples and writes them once a minute, so an SD card sees one small write a minute. See [History settings](#history-settings) for retention and the database.
 
 ## Install on Raspberry Pi OS or Ubuntu
 
@@ -119,13 +125,14 @@ Run `sudo systemctl restart pi-sky` after editing. A report of zero visible sate
 
 ### History settings
 
-History is on by default and needs no setup. It is kept in a SQLite file at `/var/lib/pi-sky/history.db`, which holds a few megabytes at the default settings. Change it in `/etc/default/pi-sky`:
+History is on by default and needs no setup. It is kept in a SQLite file at `/var/lib/pi-sky/history.db`, which stays under about 10 MB at the default settings. Change it in `/etc/default/pi-sky`:
 
 ```sh
-# Days of one-minute clock history and of sky coverage
+# Days of detailed history: one-minute clock values, five-minute satellite and source
+# values, the timeline, sky coverage and position scatter. At least 1.
 HISTORY_DAYS=7
 
-# Days of hourly clock averages. Zero keeps none.
+# Days of long-term averages: hourly for the clock, daily for the rest. Zero keeps none.
 HISTORY_LONG_DAYS=365
 
 # Where history is stored. Leave unset for the SQLite file. Use "off" to keep no history.
@@ -147,9 +154,11 @@ To use a MySQL or MariaDB server instead of the SQLite file:
 4. The settings file now holds a password, so make it private: `sudo chmod 600 /etc/default/pi-sky`.
 5. Run `sudo systemctl restart pi-sky`.
 
-PiSky creates its three tables, all named `pisky_…`, on the first connection. Every row carries the Pi's host name, so several Pis can share one database. If the database cannot be reached, the History tab says so, the rest of the dashboard keeps working, and up to a day of samples wait in memory until the database returns.
+PiSky creates its tables, all named `pisky_…`, on the first connection. Every row carries the Pi's host name, so several Pis can share one database. If the database cannot be reached, the History tab says so, the rest of the dashboard keeps working, and up to a day of samples wait in memory until the database returns.
 
-The browser reads history from `history.json`, served next to `state.json`. It holds the same kind of information, so the same access advice applies.
+The database never holds coordinates. Position scatter is stored as counts of fixes by distance from a reference point, and that point stays on the Pi in `/var/lib/pi-sky/origins.json`.
+
+The browser reads history from `history.json`, served next to `state.json`. It holds source names and satellite history but no coordinates. The same access advice applies.
 
 ### How data reaches the browser
 
@@ -169,7 +178,7 @@ From the checkout, run:
 sudo ./install.sh --uninstall
 ```
 
-This stops the service and removes `/opt/pi-sky`, the systemd unit and the PiSky configuration from nginx, lighttpd and Apache, then reloads the web server. On a dedicated nginx host it switches the packaged welcome site back on. Your settings in `/etc/default/pi-sky` and the history in `/var/lib/pi-sky` stay in place. Remove the history with `sudo rm -rf /var/lib/pi-sky /var/lib/private/pi-sky`. If an existing nginx site includes `snippets/pi-sky.conf`, the installer empties that file and asks you to remove the `include` line.
+This stops the service and removes `/opt/pi-sky`, the systemd unit and the PiSky configuration from nginx, lighttpd and Apache, then reloads the web server. On a dedicated nginx host it switches the packaged welcome site back on. Your settings in `/etc/default/pi-sky` and the history in `/var/lib/pi-sky` stay in place. To remove the history as well, run `sudo ./install.sh --uninstall --remove-history`. History in a MySQL database is never removed. If an existing nginx site includes `snippets/pi-sky.conf`, the installer empties that file and asks you to remove the `include` line.
 
 ## Troubleshooting
 

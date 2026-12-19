@@ -21,3 +21,19 @@ test('signal strength maps onto the ramp and is clamped at both ends', () => {
   assert.strictEqual(HistoryView.color(50), ramp[ramp.length - 1]);
   assert.strictEqual(HistoryView.color(70), ramp[ramp.length - 1]);
 });
+
+test('durations read in the two largest units', () => {
+  assert.strictEqual(HistoryView.span(42), '42 s');
+  assert.strictEqual(HistoryView.span(3 * 3600 + 5 * 60), '3 h 5 min');
+  assert.strictEqual(HistoryView.span(2 * 86400 + 4 * 3600 + 59), '2 d 4 h');
+});
+
+test('position spread is measured from the average of the fixes', () => {
+  // Nine fixes at the origin and one 10 m east, on a 0.5 m grid.
+  const stats = HistoryView.spread([[0, 0, 9], [20, 0, 1]], 0.5);
+  assert.strictEqual(stats.total, 10);
+  assert.strictEqual(stats.east, 1);
+  assert.strictEqual(stats.half, 1);
+  assert.strictEqual(stats.most, 9);
+  assert.strictEqual(HistoryView.spread([], 0.5), null);
+});

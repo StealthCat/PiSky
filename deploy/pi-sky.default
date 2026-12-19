@@ -15,8 +15,9 @@
 # Write HISTORY_DATABASE=off to keep no history.
 #HISTORY_DATABASE=mysql://pisky:password@db.example.lan/pisky
 
-# Days of minute-by-minute clock history and of sky coverage to keep.
+# Days of detailed history to keep: charts, timeline, sky coverage and
+# position scatter. At least 1.
 #HISTORY_DAYS=7
 
-# Days of hourly clock history to keep for the long-range chart.
+# Days of long-term averages to keep for the long-range charts.
 #HISTORY_LONG_DAYS=365

@@ -96,7 +96,93 @@ class HistoryTests(unittest.TestCase):
         self.history.observe(sky((100, 30, 35)), chrony())
         self.clock.now = START
         self.history.observe({}, {"error": "Waiting for Chrony"})
-        self.assertEqual(self.history.take(), ({}, {}))
+        batch = self.history.take()
+        self.assertEqual((batch.minutes, batch.cells, batch.series), ({}, {}, {}))
+        self.assertEqual(batch.events, [("clock", START, "")])
+
+    def receiver(self, mode=3, lat=52.0, lon=4.0, pdop=1.8, satellites=()):
+        return {"/dev/gps": {"TPV": {"mode": mode, "lat": lat, "lon": lon},
+                             "SKY": {"pdop": pdop, "hdop": 1.1, "satellites": list(satellites)}}}
+
+    def test_satellite_counts_dop_and_sources_are_averaged_into_buckets(self):
+        gps = {"gnssid": 0, "svid": 7, "az": 100, "el": 40, "ss": 41, "used": True}
+        second_signal = {**gps, "sigid": 3, "ss": 44}
+        glonass = {"PRN": 70, "az": 200, "el": 20, "ss": 30, "used": False}
+        timing = {**chrony(), "sources": [
+            {"name": "PPS", "state": "*", "reach": 0o377, "adjusted": 2e-7, "error": 1e-7},
+            {"name": "ntp.example", "state": "+", "reach": 0o17, "adjusted": 4e-4, "error": 2e-3}]}
+        self.history.observe(self.receiver(satellites=[gps, second_signal, glonass]), timing)
+        self.clock.now = START + 10
+        self.history.observe(self.receiver(pdop=2.2, satellites=[gps]), timing)
+        self.clock.now = START + 400
+        self.assertTrue(self.history.flush())
+        detail = self.published()["ranges"][0]["detail"]
+        values = {name: [v for v in series if v is not None] for name, series in detail["gps"]["/dev/gps"].items()}
+        self.assertEqual(values, {"seen": [1.5], "used": [1.0], "seen.0": [1.0], "used.0": [1.0],
+                                  "seen.6": [0.5], "used.6": [0.0], "pdop": [2.0], "hdop": [1.1]})
+        self.assertEqual(detail["step"], 300)
+        self.assertEqual(detail["start"] + 300 * detail["gps"]["/dev/gps"]["pdop"].index(2.0), START)
+        network = detail["sources"]["ntp.example"]
+        self.assertEqual([[v for v in network[name] if v is not None] for name in ("reach", "offset", "error")],
+                         [[0.5], [4e-4], [2e-3]])
+
+    def test_timeline_records_changes_and_marks_time_without_the_collector(self):
+        timing = {**chrony(), "sources": [{"name": "PPS", "state": "*"}]}
+        self.history.observe(self.receiver(mode=3), timing)
+        self.clock.now = START + 600
+        self.history.observe(self.receiver(mode=2), {"error": "Cannot reach chronyd."})
+        self.clock.now = START + 660
+        self.assertTrue(self.history.flush())
+        tracks = {track["key"]: track for track in self.published()["timeline"]["tracks"]}
+        self.assertEqual(tracks["clock"]["segments"][1:], [[START, "PPS"], [START + 600, ""]])
+        self.assertEqual(tracks["fix /dev/gps"]["segments"][1:], [[START, "3D"], [START + 600, "2D"]])
+        self.assertEqual(tracks["fix /dev/gps"]["label"], "/dev/gps")
+        records = self.published()["records"]
+        self.assertEqual(records["fix"], [600.0, START + 600, "/dev/gps"])
+        self.assertEqual(records["sync"], [600.0, START + 600, "PPS"])
+        # A new collector an hour later: the hour in between was not recorded.
+        self.clock.now = START + 4260
+        later = history.History(self.history.database.target, self.folder.name, days=7, host="pi", clock=self.clock)
+        self.addCleanup(later.database.close)
+        later.observe(self.receiver(mode=2), timing)
+        self.clock.now += 5
+        self.assertTrue(later.flush())
+        fix = [t["segments"] for t in self.published()["timeline"]["tracks"] if t["key"] == "fix /dev/gps"][0]
+        self.assertEqual(fix[2:], [[START + 600, "2D"], [START + 660, "gap"], [START + 4260, "2D"]])
+
+    def test_satellite_history_tracks_and_records(self):
+        gps = {"gnssid": 0, "svid": 7, "az": 100, "el": 40, "ss": 41, "used": True}
+        for second, signal in ((0, 41), (5, 47), (10, 38)):
+            self.clock.now = START + second
+            self.history.observe(self.receiver(pdop=1.4 + second, satellites=[{**gps, "ss": signal, "used": second < 10}]),
+                                 chrony())
+        self.clock.now = START + 20
+        self.assertTrue(self.history.flush())
+        self.clock.now = START + 25
+        self.history.observe(self.receiver(satellites=[{**gps, "az": 110}]), chrony())
+        self.clock.now = START + 30
+        self.assertTrue(self.history.flush())
+        report = self.published()
+        self.assertEqual(report["satellites"]["/dev/gps"], [["0:7", 0, START, START + 25, 47.0, 20, 25]])
+        self.assertEqual(report["tracks"]["devices"]["/dev/gps"]["0:7"], [[START, 110.0, 40.0, 1]])
+        self.assertEqual(report["records"]["signal"], [47.0, START + 5, "0:7"])
+        self.assertEqual(report["records"]["pdop"], [1.4, START, "/dev/gps"])
+        self.assertEqual(report["records"]["used"][0], 1.0)
+
+    def test_position_scatter_stores_offsets_and_restarts_when_the_antenna_moves(self):
+        metre = 1 / 111320
+        for second, north in ((0, 0), (5, 2), (10, 2)):
+            self.clock.now = START + second
+            self.history.observe(self.receiver(lat=52 + north * metre), chrony())
+        self.assertTrue(self.history.flush())
+        self.assertEqual(sorted(self.published()["scatter"]["devices"]["/dev/gps"]), [[0, 0, 1], [0, 4, 2]])
+        stored = json.dumps(self.history.database.run("SELECT * FROM pisky_scatter"))
+        self.assertNotIn("52", stored)
+        self.assertIn("52", (Path(self.folder.name) / "state" / "origins.json").read_text())
+        self.clock.now = START + 15
+        self.history.observe(self.receiver(lat=52.01), chrony())
+        self.assertTrue(self.history.flush())
+        self.assertEqual(self.published()["scatter"]["devices"]["/dev/gps"], [[0, 0, 1]])
 
     def test_settings(self):
         with patch("builtins.print") as printed:

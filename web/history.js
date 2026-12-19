@@ -1,41 +1,74 @@
 'use strict';
-// The History tab: clock quality over time and signal strength by sky direction.
+// The History tab: what the clock, the satellites and the position did over time.
 const HistoryView = (() => {
   const get = id => document.getElementById(id);
-  const ink = '#edf6f6', muted = '#abc2ca', grid = '#28444f', series = '#338ced', surface = '#10232b';
-  // One hue, dark for weak signals and light for strong ones.
+  const make = (tag, text, className) => {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  };
+  const ink = '#edf6f6', muted = '#abc2ca', grid = '#28444f', blue = '#338ced', surface = '#10232b';
+  // One hue, dark for low values and light for high ones.
   const ramp = ['#0e3d7e','#0f4a96','#1757ac','#1b64be','#2370cd','#257de0','#338ced',
     '#519ced','#6aabf1','#84b9f3','#9dc8f7','#b6d5f8','#cce3fd'];
   const weakest = 15, strongest = 50;
-  const charts = [
+  const sourceColors = ['#338ced','#9887ef','#00a888','#e76624','#e24d8b','#d28e05'];
+  const fixStates = {'3D': ['3D fix', '#0aac23'], '2D': ['2D fix', '#d28e05'], none: ['No fix', '#eb6263']};
+  const notRecorded = ['Not recorded', '#1c343d'];
+  const clockCharts = [
     {id:'clock-correction', field:1, seconds:true},
     {id:'clock-rms', field:2, seconds:true},
-    {id:'clock-frequency', field:3, unit:'ppm'}
+    {id:'clock-frequency', field:3, unit:'ppm'},
+    {id:'clock-skew', field:4, unit:'ppm'}
   ];
+  const chartIds = [...clockCharts.map(chart => chart.id), 'sat-count', 'dop-history'];
+  const plots = {};
   let report = null, range = 'day', device = '', timer = null, hover = null, loading = false;
+  let trackLayout = null, scatterLayout = null;
 
+  const finite = Number.isFinite;
+  const tidy = value => Number(value.toPrecision(3)).toString();
+  const mean = values => values.reduce((a, b) => a + b, 0) / values.length;
   // Picks one unit for a whole axis from the largest value on it.
-  function scaleFor(limit, chart) {
-    if (!chart.seconds) return {factor:1, unit:chart.unit};
+  function scaleFor(limit, spec) {
+    if (!spec.seconds) return {factor:1, unit:spec.unit || ''};
     for (const [factor, unit] of [[1,'s'],[1e-3,'ms'],[1e-6,'µs'],[1e-9,'ns']]) {
       if (limit >= factor) return {factor, unit};
     }
     return {factor:1e-9, unit:'ns'};
   }
-  const tidy = value => Number(value.toPrecision(3)).toString();
+  function seconds(value) {
+    if (!finite(value)) return '—';
+    const scale = scaleFor(Math.abs(value), {seconds:true});
+    return tidy(value / scale.factor) + ' ' + scale.unit;
+  }
+  function span(value) {
+    if (!finite(value)) return '—';
+    const minutes = Math.floor(value / 60), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
+    if (days) return days + ' d ' + hours % 24 + ' h';
+    if (hours) return hours + ' h ' + minutes % 60 + ' min';
+    return minutes ? minutes + ' min' : Math.round(value) + ' s';
+  }
   function ticks(low, high, count = 5) {
-    const span = high - low, rough = span / count, power = 10 ** Math.floor(Math.log10(rough));
+    const rough = (high - low) / count, power = 10 ** Math.floor(Math.log10(rough));
     const step = [1, 2, 5, 10].map(m => m * power).find(s => s >= rough);
     const out = [];
     for (let v = Math.ceil(low / step) * step; v <= high + step * 1e-9; v += step) out.push(Math.abs(v) < step * 1e-9 ? 0 : Number(v.toPrecision(12)));
     return out;
   }
-  function when(seconds, span) {
-    const date = new Date(seconds * 1000);
+  function when(time, period) {
+    const date = new Date(time * 1000);
     const clock = date.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
     const day = date.toLocaleDateString([], {month:'short', day:'numeric'});
-    return span <= 86400 ? clock : span <= 14 * 86400 ? day + ' ' + clock : day;
+    return period <= 86400 ? clock : period <= 14 * 86400 ? day + ' ' + clock : day;
   }
+  const moment = time => when(time, 7 * 86400);
+  function satelliteName(key) {
+    const [system, number] = key.split(':');
+    return system === 'P' ? 'PRN ' + number : Markers.style(Number(system)).name + ' ' + number;
+  }
+  const systemName = id => Markers.style(id).name;
 
   function prepare(canvas, height) {
     const width = canvas.clientWidth, ratio = window.devicePixelRatio || 1;
@@ -44,112 +77,368 @@ const HistoryView = (() => {
     c.font = '12px system-ui';
     return {c, width};
   }
+  function empty(c, width, height, text) {
+    c.fillStyle = muted; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(text, width / 2, height / 2); c.textBaseline = 'alphabetic';
+  }
 
-  function drawChart(chart, selected) {
-    const canvas = get(chart.id), height = 190, {c, width} = prepare(canvas, height);
-    const box = {left:66, right:width - 14, top:12, bottom:height - 26};
-    const points = selected.points.filter(p => Number.isFinite(p[chart.field]));
-    const end = report.generated, start = end - selected.seconds;
-    const summary = get(chart.id + '-summary');
-    chart.layout = null;
-    if (!points.length) {
-      c.fillStyle = muted; c.textAlign = 'center';
-      c.fillText('No measurements in this period yet', width / 2, height / 2);
-      summary.textContent = '';
-      return;
-    }
-    const values = points.map(p => p[chart.field]);
-    let low = Math.min(...values), high = Math.max(...values);
-    if (low === high) { const pad = Math.abs(low) * 0.1 || 1e-9; low -= pad; high += pad; }
-    const pad = (high - low) * 0.08; low -= pad; high += pad;
-    const scale = scaleFor(Math.max(Math.abs(low), Math.abs(high)), chart);
+  // A time chart. spec: {times, series:[{label,color,values,area}], start, end, period, step, seconds|unit, floor}.
+  // Series marked area are stacked from zero; the others are lines. A null value breaks a line.
+  function plot(id, spec) {
+    const canvas = get(id), height = 190, {c, width} = prepare(canvas, height);
+    const box = {left:60, right:width - 14, top:12, bottom:height - 26};
+    const {times, series} = spec, areas = series.filter(s => s.area), lines = series.filter(s => !s.area);
+    const stacked = times.map((_, i) => areas.some(s => finite(s.values[i]))
+      ? areas.reduce((sum, s) => sum + (s.values[i] || 0), 0) : null);
+    const all = [...lines.flatMap(s => s.values), ...stacked].filter(finite);
+    plots[id] = null;
+    if (!all.length) { empty(c, width, height, 'No measurements in this period yet'); return null; }
+    let low = Math.min(...all), high = Math.max(...all);
+    if (spec.floor !== undefined) low = Math.min(low, spec.floor);
+    if (low === high) { const pad = Math.abs(low) * 0.1 || 1e-9; low -= spec.floor === undefined ? pad : 0; high += pad; }
+    const pad = (high - low) * 0.08; high += pad; if (spec.floor === undefined) low -= pad;
+    const scale = scaleFor(Math.max(Math.abs(low), Math.abs(high)), spec);
+    const label = value => tidy(value) + (scale.unit ? ' ' + scale.unit : '');
     const marks = ticks(low / scale.factor, high / scale.factor);
-    box.left = Math.ceil(Math.max(...marks.map(tick => c.measureText(tidy(tick) + ' ' + scale.unit).width))) + 12;
-    const x = t => box.left + (t - start) / (end - start) * (box.right - box.left);
+    box.left = Math.ceil(Math.max(...marks.map(tick => c.measureText(label(tick)).width))) + 12;
+    const x = t => box.left + (t - spec.start) / (spec.end - spec.start) * (box.right - box.left);
     const y = v => box.bottom - (v - low) / (high - low) * (box.bottom - box.top);
     c.lineWidth = 1; c.textBaseline = 'middle';
     for (const tick of marks) {
       const py = y(tick * scale.factor);
       c.strokeStyle = tick === 0 ? '#41616c' : grid; c.beginPath(); c.moveTo(box.left, py); c.lineTo(box.right, py); c.stroke();
-      c.fillStyle = muted; c.textAlign = 'right'; c.fillText(tidy(tick) + ' ' + scale.unit, box.left - 8, py);
+      c.fillStyle = muted; c.textAlign = 'right'; c.fillText(label(tick), box.left - 8, py);
     }
-    c.textBaseline = 'alphabetic'; c.textAlign = 'center'; c.fillStyle = muted;
+    c.textBaseline = 'alphabetic'; c.fillStyle = muted;
     const parts = width < 560 ? 2 : 4;
     for (let i = 0; i <= parts; i++) {
-      const t = start + (end - start) * i / parts;
+      const t = spec.start + (spec.end - spec.start) * i / parts;
       c.textAlign = i === 0 ? 'left' : i === parts ? 'right' : 'center';
-      c.fillText(when(t, selected.seconds), x(t), height - 7);
+      c.fillText(when(t, spec.period), x(t), height - 7);
     }
-    // A gap of more than two steps means the collector or Chrony was away: break the line.
-    c.strokeStyle = series; c.lineWidth = 2; c.lineJoin = 'round'; c.beginPath();
-    let previous = null;
-    for (const p of points) {
-      const px = x(p[0]), py = y(p[chart.field]);
-      if (previous !== null && p[0] - previous <= selected.step * 2.5) c.lineTo(px, py);
-      else { c.moveTo(px, py); c.lineTo(px + 0.01, py); }
-      previous = p[0];
+    const joined = (i, values) => i > 0 && finite(values[i - 1]) && times[i] - times[i - 1] <= spec.step * 2.5;
+    // Stacked areas, one run of unbroken samples at a time.
+    const base = times.map(() => 0);
+    for (const layer of areas) {
+      const top = base.map((b, i) => stacked[i] === null ? null : b + (layer.values[i] || 0));
+      c.fillStyle = layer.color;
+      for (let i = 0; i < times.length; i++) {
+        if (top[i] === null) continue;
+        let end = i;
+        while (end + 1 < times.length && top[end + 1] !== null && times[end + 1] - times[end] <= spec.step * 2.5) end++;
+        const half = Math.max(1, (x(spec.step) - x(0)) / 2);
+        c.beginPath();
+        if (end === i) c.rect(x(times[i]) - half, y(top[i]), half * 2, y(base[i]) - y(top[i]));
+        else {
+          c.moveTo(x(times[i]), y(base[i]));
+          for (let k = i; k <= end; k++) c.lineTo(x(times[k]), y(top[k]));
+          for (let k = end; k >= i; k--) c.lineTo(x(times[k]), y(base[k]));
+          c.closePath();
+        }
+        c.fill();
+        i = end;
+      }
+      top.forEach((value, i) => { if (value !== null) base[i] = value; });
     }
-    c.stroke(); c.lineWidth = 1;
-    if (hover && hover.chart === chart.id) {
-      const p = hover.point, px = x(p[0]), py = y(p[chart.field]);
+    for (const line of lines) {
+      c.strokeStyle = line.color; c.lineWidth = line.thin ? 1.5 : 2; c.lineJoin = c.lineCap = 'round'; c.beginPath();
+      line.values.forEach((value, i) => {
+        if (!finite(value)) return;
+        const px = x(times[i]), py = y(value);
+        if (joined(i, line.values)) c.lineTo(px, py); else { c.moveTo(px, py); c.lineTo(px + 0.01, py); }
+      });
+      c.stroke();
+    }
+    c.lineWidth = 1; c.lineCap = 'butt';
+    if (hover && hover.chart === id) {
+      const px = x(times[hover.index]);
       c.strokeStyle = '#7d98a1'; c.beginPath(); c.moveTo(px, box.top); c.lineTo(px, box.bottom); c.stroke();
-      c.fillStyle = series; c.strokeStyle = surface; c.lineWidth = 2;
-      c.beginPath(); c.arc(px, py, 4.5, 0, 2 * Math.PI); c.fill(); c.stroke(); c.lineWidth = 1;
+      for (const line of lines) {
+        if (!finite(line.values[hover.index])) continue;
+        c.fillStyle = line.color; c.strokeStyle = surface; c.lineWidth = 2;
+        c.beginPath(); c.arc(px, y(line.values[hover.index]), 4.5, 0, 2 * Math.PI); c.fill(); c.stroke(); c.lineWidth = 1;
+      }
     }
-    const mean = values.reduce((a, b) => a + b, 0) / values.length;
-    const show = v => tidy(v / scale.factor) + ' ' + scale.unit;
-    summary.textContent = 'Lowest ' + show(Math.min(...values)) + ' · mean ' + show(mean) + ' · highest ' + show(Math.max(...values));
-    chart.layout = {points, x, scale, selected};
+    plots[id] = {spec, x, label: value => label(Number(value) / scale.factor)};
+    return plots[id];
+  }
+  function legend(id, entries) {
+    get(id).replaceChildren(...entries.map(({label, color, line}) => {
+      const item = make('span'), swatch = make('i', undefined, line ? 'line' : '');
+      swatch.style.background = color; item.append(swatch, label);
+      return item;
+    }));
+  }
+
+  function drawClock(selected) {
+    const end = report.generated, start = end - selected.seconds;
+    for (const chart of clockCharts) {
+      const values = selected.points.map(p => p[chart.field]);
+      const made = plot(chart.id, {times: selected.points.map(p => p[0]), series: [{color: blue, values}],
+        start, end, period: selected.seconds, step: selected.step, seconds: chart.seconds, unit: chart.unit});
+      const known = values.filter(finite);
+      get(chart.id + '-summary').textContent = made
+        ? 'Lowest ' + made.label(Math.min(...known)) + ' · mean ' + made.label(mean(known)) + ' · highest ' + made.label(Math.max(...known)) : '';
+    }
+  }
+
+  function drawSatellites(selected) {
+    const detail = selected.detail, end = report.generated, start = end - selected.seconds;
+    const data = detail.gps[device] || {};
+    const times = (data.seen || data.pdop || []).map((_, i) => detail.start + i * detail.step);
+    const frame = {times, start, end, period: selected.seconds, step: detail.step};
+    const systems = Object.keys(data).filter(name => name.startsWith('used.')).map(name => Number(name.slice(5))).sort((a, b) => a - b);
+    const layers = systems.map(id => ({label: systemName(id) + ' used', color: Markers.style(id).color, values: data['used.' + id], area: true}));
+    const view = {label: 'In view', color: ink, values: data.seen || [], thin: true};
+    plot('sat-count', {...frame, series: [...layers, view], floor: 0});
+    legend('sat-count-legend', [...layers.map(l => ({label: l.label, color: l.color})), {label: 'All in view', color: ink, line: true}]);
+    const dop = [{label: 'Position DOP', color: blue, values: data.pdop || []}, {label: 'Horizontal DOP', color: '#e76624', values: data.hdop || []}];
+    plot('dop-history', {...frame, series: dop, floor: 0});
+    legend('dop-history-legend', dop.map(s => ({...s, line: true})));
+  }
+
+  function sparkline(values) {
+    const canvas = make('canvas', undefined, 'spark');
+    requestAnimationFrame(() => {
+      const known = values.filter(finite);
+      if (!canvas.clientWidth || !known.length) return;
+      const {c, width} = prepare(canvas, 28);
+      const low = Math.min(...known), high = Math.max(...known), spread = high - low || 1;
+      c.strokeStyle = blue; c.lineWidth = 1.5; c.lineJoin = c.lineCap = 'round'; c.beginPath();
+      values.forEach((value, i) => {
+        if (!finite(value)) return;
+        const px = 2 + i / Math.max(1, values.length - 1) * (width - 4), py = 25 - (value - low) / spread * 22;
+        if (i && finite(values[i - 1])) c.lineTo(px, py); else { c.moveTo(px, py); c.lineTo(px + 0.01, py); }
+      });
+      c.stroke();
+    });
+    return canvas;
+  }
+  function drawSources(selected) {
+    const detail = selected.detail;
+    const first = Math.max(0, Math.ceil((report.generated - selected.seconds - detail.start) / detail.step));
+    const rows = Object.entries(detail.sources).map(([key, source]) => {
+      const pick = name => (source[name] || []).slice(first), known = name => pick(name).filter(finite);
+      const offsets = known('offset'), errors = known('error'), reach = known('reach');
+      const row = make('tr');
+      const cells = [source.label || key,
+        offsets.length ? seconds(mean(offsets)) : '—',
+        offsets.length ? seconds(Math.min(...offsets)) + ' to ' + seconds(Math.max(...offsets)) : '—',
+        errors.length ? seconds(mean(errors)) : '—',
+        reach.length ? Math.round(mean(reach) * 100) + '%' : '—'];
+      row.append(...cells.map(text => make('td', text)));
+      const trend = make('td'); trend.append(sparkline(pick('offset'))); row.append(trend);
+      return [reach.length || offsets.length ? row : null, errors.length ? mean(errors) : Infinity];
+    }).filter(([row]) => row).sort((a, b) => a[1] - b[1]).map(([row]) => row);
+    get('source-history').replaceChildren(...rows);
+    get('source-history-empty').hidden = rows.length > 0;
+  }
+
+  function drawTimeline(selected) {
+    const timeline = report.timeline, end = report.generated;
+    const period = Math.min(selected.seconds, timeline.seconds), start = end - period;
+    const tracks = timeline.tracks.filter(track => track.key === 'clock' || track.key === 'fix ' + device);
+    const sources = [];
+    const look = (track, value) => {
+      if (value === 'gap') return notRecorded;
+      if (track.key !== 'clock') return fixStates[value] || fixStates.none;
+      if (!value) return ['Not synchronized', '#eb6263'];
+      if (!sources.includes(value)) sources.push(value);
+      return [value, sourceColors[sources.indexOf(value) % sourceColors.length]];
+    };
+    get('timeline').replaceChildren(...tracks.map(track => {
+      const strip = make('div', undefined, 'strip'), totals = new Map();
+      track.segments.forEach(([from, value], i) => {
+        const until = i + 1 < track.segments.length ? track.segments[i + 1][0] : end;
+        const left = Math.max(from, start), length = until - left;
+        if (length <= 0) return;
+        const [label, color] = look(track, value), piece = make('i');
+        piece.style.cssText = 'left:' + (left - start) / period * 100 + '%;width:' + length / period * 100 + '%;background:' + color;
+        piece.onmousemove = event => tip(event, [label, moment(left) + ' to ' + moment(until), span(length)]);
+        piece.onmouseleave = () => { get('history-tip').hidden = true; };
+        strip.append(piece);
+        const total = totals.get(label) || {color, time: 0};
+        total.time += length; totals.set(label, total);
+      });
+      const recorded = [...totals].filter(([label]) => label !== notRecorded[0]).reduce((sum, [, total]) => sum + total.time, 0);
+      const shares = make('div', undefined, 'legend');
+      for (const [label, total] of [...totals].sort((a, b) => b[1].time - a[1].time)) {
+        const item = make('span'), swatch = make('i'); swatch.style.background = total.color;
+        const part = total.time / recorded * 100;
+        const share = label === notRecorded[0] ? span(total.time) : part.toFixed(part > 99.5 && part < 100 || part < 0.1 ? 2 : 1) + '%';
+        item.append(swatch, label + ' ' + share); shares.append(item);
+      }
+      const row = make('div', undefined, 'track');
+      row.append(make('h3', track.key === 'clock' ? 'Clock source' : 'Position fix'), strip, shares);
+      return row;
+    }));
+    const axis = make('div', undefined, 'axis');
+    axis.append(make('span', when(start, period)), make('span', when(start + period / 2, period)), make('span', when(end, period)));
+    get('timeline').append(tracks.length ? axis : make('p', 'Nothing recorded yet.'));
+    get('timeline-note').textContent = period < selected.seconds ? ' The timeline is kept for ' + report.days + ' days.' : '';
   }
 
   function color(strength) {
     const share = Math.min(1, Math.max(0, (strength - weakest) / (strongest - weakest)));
     return ramp[Math.round(share * (ramp.length - 1))];
   }
-
-  function drawSky() {
-    const canvas = get('coverage'), size = canvas.clientWidth, {c} = prepare(canvas, size);
+  // Shared by the two sky plots: north up, east right, horizon at the rim.
+  function dome(id) {
+    const canvas = get(id), size = canvas.clientWidth, {c} = prepare(canvas, size);
     const cx = size / 2, cy = size / 2, radius = Math.max(1, size / 2 - 24);
-    const sky = report.sky, cells = sky.devices[device] || [];
     const ring = elevation => radius * (1 - elevation / 90);
     const turn = azimuth => (azimuth - 90) * Math.PI / 180;
-    for (const [az, el, mean] of cells) {
-      const outer = ring(el * sky.elStep), inner = ring((el + 1) * sky.elStep);
+    const place = (az, el) => [cx + ring(el) * Math.cos(turn(az)), cy + ring(el) * Math.sin(turn(az))];
+    const frame = () => {
+      c.lineWidth = 1;
+      for (const elevation of [0, 30, 60]) {
+        c.strokeStyle = elevation ? '#38555f' : '#73988f'; c.beginPath(); c.arc(cx, cy, ring(elevation), 0, 2 * Math.PI); c.stroke();
+      }
+      c.fillStyle = '#b1c8cf'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      for (const [label, az] of [['N',0],['E',90],['S',180],['W',270]]) {
+        c.fillText(label, cx + (radius + 12) * Math.cos(turn(az)), cy + (radius + 12) * Math.sin(turn(az)));
+      }
+      c.textBaseline = 'alphabetic';
+    };
+    return {c, size, cx, cy, radius, ring, turn, place, frame};
+  }
+
+  function drawSky() {
+    const {c, size, cx, cy, ring, turn, frame} = dome('coverage');
+    const sky = report.sky, cells = sky.devices[device] || [];
+    const outline = (az, el) => {
       c.beginPath();
-      c.arc(cx, cy, outer, turn(az * sky.azStep), turn((az + 1) * sky.azStep));
-      c.arc(cx, cy, inner, turn((az + 1) * sky.azStep), turn(az * sky.azStep), true);
-      c.closePath(); c.fillStyle = color(mean); c.fill();
+      c.arc(cx, cy, ring(el * sky.elStep), turn(az * sky.azStep), turn((az + 1) * sky.azStep));
+      c.arc(cx, cy, ring((el + 1) * sky.elStep), turn((az + 1) * sky.azStep), turn(az * sky.azStep), true);
+      c.closePath();
+    };
+    for (const [az, el, strength] of cells) {
+      outline(az, el); c.fillStyle = color(strength); c.fill();
       c.strokeStyle = surface; c.lineWidth = 1; c.stroke();
     }
-    c.lineWidth = 1;
-    for (const elevation of [0, 30, 60]) {
-      c.strokeStyle = elevation ? '#38555f' : '#73988f'; c.beginPath(); c.arc(cx, cy, ring(elevation), 0, 2 * Math.PI); c.stroke();
-    }
-    c.fillStyle = '#b1c8cf'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    for (const [label, az] of [['N',0],['E',90],['S',180],['W',270]]) {
-      c.fillText(label, cx + (radius + 12) * Math.cos(turn(az)), cy + (radius + 12) * Math.sin(turn(az)));
-    }
-    c.textBaseline = 'alphabetic';
-    if (!cells.length) { c.fillStyle = muted; c.fillText('No signal reports stored yet', cx, cy); }
+    frame();
+    if (!cells.length) empty(c, size, size, 'No signal reports stored yet');
     if (hover && hover.chart === 'coverage') {
-      const [az, el] = hover.cell, outer = ring(el * sky.elStep), inner = ring((el + 1) * sky.elStep);
-      c.beginPath();
-      c.arc(cx, cy, outer, turn(az * sky.azStep), turn((az + 1) * sky.azStep));
-      c.arc(cx, cy, inner, turn((az + 1) * sky.azStep), turn(az * sky.azStep), true);
-      c.closePath(); c.strokeStyle = ink; c.lineWidth = 2; c.stroke(); c.lineWidth = 1;
+      outline(hover.cell[0], hover.cell[1]); c.strokeStyle = ink; c.lineWidth = 2; c.stroke(); c.lineWidth = 1;
     }
     const samples = cells.reduce((sum, cell) => sum + cell[3], 0);
     get('coverage-summary').textContent = cells.length
       ? cells.length + ' of ' + (360 / sky.azStep) * (90 / sky.elStep) + ' sky cells have signal reports · ' + samples.toLocaleString() + ' samples'
       : '';
-    return {cx, cy, radius};
+  }
+
+  function drawTracks() {
+    const {c, size, place, frame} = dome('tracks');
+    const tracks = report.tracks.devices[device] || {}, gap = report.tracks.step * 3.5;
+    frame();
+    const points = [], systems = new Set();
+    for (const [key, path] of Object.entries(tracks)) {
+      const system = key.startsWith('P:') ? Markers.fromPRN(Number(key.slice(2))) : Number(key.split(':')[0]);
+      systems.add(Markers.systems[system] ? system : 99);
+      const tint = Markers.style(system).color;
+      path.forEach(([t, az, el, used], i) => {
+        const [px, py] = place(az, el);
+        points.push({key, t, az, el, used, px, py});
+        if (!i || t - path[i - 1][0] > gap) return;
+        const [qx, qy] = place(path[i - 1][1], path[i - 1][2]);
+        // Thick while the satellite was in the fix, thin while it was only in view.
+        const fixed = used && path[i - 1][3];
+        c.strokeStyle = tint; c.lineWidth = fixed ? 3 : 1; c.globalAlpha = fixed ? 1 : 0.75;
+        c.beginPath(); c.moveTo(qx, qy); c.lineTo(px, py); c.stroke();
+      });
+      const [t, az, el, used] = path[path.length - 1];
+      c.globalAlpha = 1;
+      if (report.generated - t <= gap) { const [px, py] = place(az, el); Markers.draw(c, px, py, 4.6, system, Boolean(used)); }
+    }
+    c.globalAlpha = 1; c.lineWidth = 1;
+    if (!points.length) empty(c, size, size, 'No satellite paths stored yet');
+    if (hover && hover.chart === 'tracks') {
+      c.strokeStyle = ink; c.lineWidth = 2; c.beginPath(); c.arc(hover.point.px, hover.point.py, 6, 0, 2 * Math.PI); c.stroke(); c.lineWidth = 1;
+    }
+    trackLayout = points;
+    get('tracks-legend').replaceChildren(...[...systems].sort((a, b) => a - b).map(id => {
+      const item = make('span'); item.append(Markers.icon(id, true), systemName(id)); return item;
+    }));
+  }
+  function listSatellites() {
+    const rows = (report.satellites[device] || []).slice().sort((a, b) => b[5] - a[5]).map(([key, system, first, last, peak, used, seen]) => {
+      const row = make('tr'), name = make('td', satelliteName(key));
+      name.prepend(Markers.icon(system, used > 0));
+      row.append(name, ...[moment(first), moment(last), peak ? peak.toFixed(1) + ' dB-Hz' : '—', span(used), span(seen)].map(text => make('td', text)));
+      return row;
+    });
+    get('satellite-history').replaceChildren(...rows);
+    get('satellite-count').textContent = rows.length;
+  }
+
+  // Half and 95% of fixes lie within these distances of the average position.
+  function spread(cells, size) {
+    const total = cells.reduce((sum, cell) => sum + cell[2], 0);
+    if (!total) return null;
+    const east = cells.reduce((sum, [x, , n]) => sum + x * n, 0) / total * size;
+    const north = cells.reduce((sum, [, y, n]) => sum + y * n, 0) / total * size;
+    const ranked = cells.map(([x, y, n]) => [Math.hypot(x * size - east, y * size - north), n]).sort((a, b) => a[0] - b[0]);
+    const within = share => { let count = 0; for (const [distance, n] of ranked) { count += n; if (count >= share * total) return distance; } return 0; };
+    return {total, east, north, half: within(0.5), most: within(0.95)};
+  }
+  function drawScatter() {
+    const canvas = get('scatter'), size = canvas.clientWidth, {c} = prepare(canvas, size);
+    const cells = report.scatter.devices[device] || [], cell = report.scatter.cell, stats = spread(cells, cell);
+    scatterLayout = null;
+    if (!stats) { empty(c, size, size, 'No position fixes stored yet'); get('scatter-summary').textContent = ''; return; }
+    if (size < 80) return;
+    const reach = Math.max(2, stats.most * 1.5), scale = (size / 2 - 22) / reach, cx = size / 2, cy = size / 2;
+    const px = east => cx + (east - stats.east) * scale, py = north => cy - (north - stats.north) * scale;
+    const step = [0.5, 1, 2, 5, 10, 20, 50, 100, 200].find(s => reach / s <= 4) || 500;
+    const most = Math.log1p(Math.max(...cells.map(v => v[2]))), side = Math.max(2, cell * scale), inset = side > 5 ? 1 : 0;
+    for (const [x, y, n] of cells) {
+      c.fillStyle = ramp[Math.round(Math.log1p(n) / most * (ramp.length - 1))];
+      c.fillRect(px(x * cell) - side / 2, py(y * cell) - side / 2, side - inset, side - inset);
+    }
+    c.lineWidth = 1; c.textAlign = 'center';
+    for (let metres = step; metres <= reach; metres += step) {
+      c.strokeStyle = '#41616c'; c.beginPath(); c.arc(cx, cy, metres * scale, 0, 2 * Math.PI); c.stroke();
+      c.fillStyle = muted; c.fillText(metres + ' m', cx, cy + metres * scale - 4);
+    }
+    c.strokeStyle = ink; c.fillStyle = ink; c.textAlign = 'left';
+    for (const [distance, label, dash] of [[stats.half, '50%', []], [stats.most, '95%', [5, 4]]]) {
+      const radius = Math.max(2, distance * scale), at = radius * Math.SQRT1_2;
+      c.setLineDash(dash); c.lineWidth = 1.5; c.beginPath(); c.arc(cx, cy, radius, 0, 2 * Math.PI); c.stroke();
+      c.fillText(label, cx + at + 5, cy - at - 3);
+    }
+    c.setLineDash([]); c.lineWidth = 1;
+    c.fillStyle = '#b1c8cf'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('N', cx, 10); c.fillText('S', cx, size - 9); c.fillText('E', size - 9, cy); c.fillText('W', 9, cy);
+    c.textBaseline = 'alphabetic';
+    if (hover && hover.chart === 'scatter') {
+      c.strokeStyle = ink; c.lineWidth = 2;
+      c.strokeRect(px(hover.cell[0] * cell) - side / 2 - 1, py(hover.cell[1] * cell) - side / 2 - 1, side + 2, side + 2); c.lineWidth = 1;
+    }
+    scatterLayout = {cells, cell, stats, scale, cx, cy};
+    get('scatter-summary').textContent = stats.total.toLocaleString() + ' fixes · half within ' + tidy(Math.max(stats.half, cell / 2)) +
+      ' m and 95% within ' + tidy(Math.max(stats.most, cell / 2)) + ' m of the average position';
+  }
+
+  function drawRecords() {
+    const same = text => text;
+    const tiles = [
+      ['used', 'Most satellites used', v => String(Math.round(v)), same],
+      ['pdop', 'Best position DOP', v => v.toFixed(2), same],
+      ['signal', 'Strongest signal', v => v.toFixed(1) + ' dB-Hz', satelliteName],
+      ['fix', 'Longest 3D fix', span, same],
+      ['sync', 'Longest synchronized', span, same]
+    ];
+    get('records').replaceChildren(...tiles.map(([key, title, show, describe]) => {
+      const tile = make('article'), record = report.records[key];
+      tile.append(make('small', title), make('strong', record ? show(record[0]) : '—'),
+        make('small', record ? describe(record[2]) + ' · ' + moment(record[1]) : 'Nothing recorded yet'));
+      return tile;
+    }));
   }
 
   function tip(event, lines) {
     const box = get('history-tip');
-    box.replaceChildren(...lines.map((line, i) => {
-      const row = document.createElement(i ? 'span' : 'strong'); row.textContent = line; return row;
-    }));
+    box.replaceChildren(...lines.map((line, i) => make(i ? 'span' : 'strong', line)));
     box.hidden = false;
     const panel = get('history').getBoundingClientRect();
     const left = Math.min(event.clientX - panel.left + 14, panel.width - box.offsetWidth - 4);
@@ -157,21 +446,29 @@ const HistoryView = (() => {
     box.style.top = (event.clientY - panel.top + 16) + 'px';
   }
   function leave() { hover = null; get('history-tip').hidden = true; draw(); }
+  const pointer = (id, event) => {
+    const bounds = get(id).getBoundingClientRect();
+    return [event.clientX - bounds.left, event.clientY - bounds.top];
+  };
 
-  function overChart(chart, event) {
-    if (!chart.layout) return;
-    const {points, x, scale, selected} = chart.layout;
-    const px = event.clientX - get(chart.id).getBoundingClientRect().left;
-    const point = points.reduce((best, p) => Math.abs(x(p[0]) - px) < Math.abs(x(best[0]) - px) ? p : best);
-    hover = {chart: chart.id, point};
+  function overPlot(id, event) {
+    const made = plots[id];
+    if (!made) return;
+    const {spec, x} = made, [px] = pointer(id, event);
+    let index = -1;
+    spec.times.forEach((t, i) => {
+      if (!spec.series.some(s => finite(s.values[i]))) return;
+      if (index < 0 || Math.abs(x(t) - px) < Math.abs(x(spec.times[index]) - px)) index = i;
+    });
+    if (index < 0) return;
+    hover = {chart: id, index};
     draw();
-    tip(event, [when(point[0], selected.seconds <= 86400 ? 86400 : 14 * 86400),
-      tidy(point[chart.field] / scale.factor) + ' ' + scale.unit]);
+    const lines = spec.series.filter(s => finite(s.values[index])).map(s => (s.label ? s.label + ' ' : '') + plots[id].label(s.values[index]));
+    tip(event, [when(spec.times[index], Math.max(spec.period, 2 * 86400)), ...lines]);
   }
   function overSky(event) {
-    const canvas = get('coverage'), bounds = canvas.getBoundingClientRect(), sky = report.sky;
-    const size = canvas.clientWidth, radius = Math.max(1, size / 2 - 24);
-    const dx = event.clientX - bounds.left - size / 2, dy = event.clientY - bounds.top - size / 2;
+    const canvas = get('coverage'), sky = report.sky, [px, py] = pointer('coverage', event);
+    const size = canvas.clientWidth, radius = Math.max(1, size / 2 - 24), dx = px - size / 2, dy = py - size / 2;
     const elevation = 90 * (1 - Math.hypot(dx, dy) / radius);
     const azimuth = (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360;
     const az = Math.floor(azimuth / sky.azStep), el = Math.min(Math.floor(elevation / sky.elStep), 90 / sky.elStep - 1);
@@ -182,52 +479,90 @@ const HistoryView = (() => {
     tip(event, ['Azimuth ' + az * sky.azStep + '–' + (az + 1) * sky.azStep + '° · elevation ' + el * sky.elStep + '–' + (el + 1) * sky.elStep + '°',
       'Mean ' + cell[2].toFixed(1) + ' dB-Hz · peak ' + cell[4].toFixed(1) + ' dB-Hz', cell[3].toLocaleString() + ' samples']);
   }
+  function overTracks(event) {
+    const [px, py] = pointer('tracks', event);
+    let best = null, nearest = 12;
+    for (const point of trackLayout || []) {
+      const distance = Math.hypot(point.px - px, point.py - py);
+      if (distance < nearest) { nearest = distance; best = point; }
+    }
+    if (!best) return leave();
+    hover = {chart: 'tracks', point: best};
+    draw();
+    tip(event, [satelliteName(best.key), moment(best.t) + ' · ' + (best.used ? 'used in the fix' : 'in view'),
+      'Azimuth ' + Math.round(best.az) + '° · elevation ' + Math.round(best.el) + '°']);
+  }
+  function overScatter(event) {
+    if (!scatterLayout) return;
+    const {cells, cell, stats, scale, cx, cy} = scatterLayout, [px, py] = pointer('scatter', event);
+    const x = Math.round(((px - cx) / scale + stats.east) / cell), y = Math.round(((cy - py) / scale + stats.north) / cell);
+    const found = cells.find(c => c[0] === x && c[1] === y);
+    if (!found) return leave();
+    hover = {chart: 'scatter', cell: found};
+    draw();
+    const east = x * cell - stats.east, north = y * cell - stats.north;
+    tip(event, [found[2].toLocaleString() + (found[2] === 1 ? ' fix' : ' fixes'),
+      Math.abs(east).toFixed(1) + ' m ' + (east < 0 ? 'west' : 'east') + ' · ' + Math.abs(north).toFixed(1) + ' m ' + (north < 0 ? 'south' : 'north') + ' of average']);
+  }
 
+  // Everything drawn on a canvas, redrawn on hover and resize.
   function draw() {
-    if (!report || report.error || !report.ranges) return;
+    if (!report || report.error || !report.ranges || get('history-reports').hidden) return;
     const selected = report.ranges.find(r => r.key === range) || report.ranges[0];
-    for (const chart of charts) drawChart(chart, selected);
+    drawClock(selected);
+    drawSatellites(selected);
     drawSky();
+    drawTracks();
+    drawScatter();
   }
 
   function render(problem) {
     const status = get('history-status'), body = get('history-reports');
     const message = problem || report?.error || (!report && 'Loading history…');
     body.hidden = Boolean(message);
-    status.textContent = message || 'Stored in ' + report.store + ' · minute detail kept for ' + report.days + ' days';
+    get('history-controls').hidden = Boolean(message);
+    status.textContent = message || 'Stored in ' + report.store + ' · detail kept for ' + report.days + ' days';
     status.className = message ? '' : 'synced';
     if (message) return;
     if (!report.ranges.some(r => r.key === range)) range = report.ranges[0].key;
     get('history-range').replaceChildren(...report.ranges.map(r => {
-      const button = document.createElement('button');
-      button.type = 'button'; button.textContent = r.label;
+      const button = make('button', r.label);
+      button.type = 'button';
       button.setAttribute('aria-pressed', String(r.key === range));
       button.onclick = () => { range = r.key; hover = null; render(); };
       return button;
     }));
-    const devices = Object.keys(report.sky.devices).sort(), selector = get('coverage-device');
+    const selected = report.ranges.find(r => r.key === range);
+    const devices = [...new Set([report.sky.devices, report.satellites, report.scatter.devices, report.tracks.devices,
+      ...report.ranges.map(r => r.detail.gps)].flatMap(Object.keys))].sort(), selector = get('history-device');
     if (!devices.includes(device)) device = devices[0] || '';
     selector.replaceChildren(...devices.map(d => new Option(d, d)));
     selector.value = device;
     selector.parentElement.hidden = devices.length < 2;
-    get('coverage-days').textContent = report.days;
+    for (const node of document.querySelectorAll('.history-days')) node.textContent = report.days;
+    drawRecords();
+    drawTimeline(selected);
+    drawSources(selected);
+    listSatellites();
     draw();
   }
 
   async function load() {
     if (loading) return;
     loading = true;
+    let problem;
     try {
       const response = await fetch('history.json', {cache:'no-store'});
-      if (response.status === 404) { report = null; render('History is switched off, or the collector has not written it yet.'); return; }
-      if (!response.ok) throw Error();
-      report = await response.json();
-      render();
+      if (response.status === 404) problem = 'History is switched off, or the collector has not written it yet.';
+      else if (!response.ok) throw Error();
+      else report = await response.json();
     } catch {
-      render('History is unavailable.');
+      problem = 'History is unavailable.';
     } finally {
       loading = false;
     }
+    hover = null;
+    render(problem);
   }
 
   // Called when the tab opens or closes. History changes once a minute.
@@ -239,16 +574,12 @@ const HistoryView = (() => {
   }
 
   if (typeof document !== 'undefined') {
-    for (const chart of charts) {
-      get(chart.id).addEventListener('mousemove', event => overChart(chart, event));
-      get(chart.id).addEventListener('mouseleave', leave);
-    }
-    get('coverage').addEventListener('mousemove', overSky);
-    get('coverage').addEventListener('mouseleave', leave);
-    get('coverage-device').onchange = event => { device = event.target.value; hover = null; draw(); };
-    const scale = get('coverage-scale');
-    scale.replaceChildren(...ramp.map(step => { const block = document.createElement('i'); block.style.background = step; return block; }));
+    const watch = (id, over) => { get(id).addEventListener('mousemove', over); get(id).addEventListener('mouseleave', leave); };
+    for (const id of chartIds) watch(id, event => overPlot(id, event));
+    watch('coverage', overSky); watch('tracks', overTracks); watch('scatter', overScatter);
+    get('history-device').onchange = event => { device = event.target.value; hover = null; render(); };
+    get('coverage-scale').replaceChildren(...ramp.map(step => { const block = make('i'); block.style.background = step; return block; }));
   }
-  return {show, draw, ticks, scaleFor, color, ramp};
+  return {show, draw, ticks, scaleFor, color, ramp, span, spread};
 })();
 if (typeof module !== 'undefined') module.exports = HistoryView;
