@@ -130,7 +130,11 @@ class Database:
                 # one asks for TLS regardless, which the server calls a bad handshake (1043).
                 if not error.args or error.args[0] not in (2026, 1043):
                     raise
-                self.connection = pymysql.connect(**settings)
+                try:
+                    self.connection = pymysql.connect(**settings)
+                except pymysql.err.MySQLError as plain:
+                    # 3159: the server demands TLS after all, so the failed TLS attempt is the cause.
+                    raise error if plain.args and plain.args[0] == 3159 else plain
         else:
             path = Path(self.target)
             path.parent.mkdir(parents=True, exist_ok=True)

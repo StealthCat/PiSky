@@ -97,6 +97,13 @@ if [ -n "$configure" ]; then
         echo "Install PiSky first: sudo sh install.sh" >&2
         exit 1
     fi
+    for file in collector/*.py; do
+        if ! cmp -s "$file" "/opt/pi-sky/${file#collector/}"; then
+            echo "Note: the installed PiSky differs from this checkout, so this menu runs the installed version."
+            echo "To update it, run the installer again with the flags you installed with, then this menu."
+            break
+        fi
+    done
     exec python3 /opt/pi-sky/configure.py
 fi
 if [ -n "$uninstall" ]; then
