@@ -1,6 +1,7 @@
 'use strict';
 const assert = require('node:assert');
 const test = require('node:test');
+global.Markers = require('../web/markers.js');
 const HistoryView = require('../web/history.js');
 
 test('axis ticks are round numbers inside the range', () => {
@@ -43,4 +44,17 @@ test('the period shown is the one chosen, else 24 hours, else the longest offere
   assert.strictEqual(HistoryView.chosen(ranges(['2h', '8h', '24h', '48h']), '8h').key, '8h');
   assert.strictEqual(HistoryView.chosen(ranges(['2h', '8h', '24h', '48h']), '1y').key, '24h');
   assert.strictEqual(HistoryView.chosen(ranges(['2h', '8h']), '24h').key, '8h');
+});
+
+test('the satellite table sorts by name or by any of its values', () => {
+  // key, system, first seen, last seen, peak, seconds in fix, seconds in view
+  const list = [['0:12', 0, 50, 900, 41, 300, 800], ['0:5', 0, 10, 950, 47, 700, 900], ['2:7', 2, 30, 700, 38, 0, 400]];
+  const order = (column, descending) => HistoryView.sortSatellites(list, column, descending).map(v => v[0]);
+  assert.deepStrictEqual(order(4, true), ['0:5', '0:12', '2:7']);
+  assert.deepStrictEqual(order(1, false), ['0:5', '2:7', '0:12']);
+  assert.deepStrictEqual(order(3, true), ['0:5', '0:12', '2:7']);
+  // Names sort by system, then by number as a number: GPS 5 comes before GPS 12.
+  assert.deepStrictEqual(order(0, false), ['2:7', '0:5', '0:12']);
+  assert.deepStrictEqual(order(0, true), ['0:12', '0:5', '2:7']);
+  assert.strictEqual(list[0][0], '0:12');
 });

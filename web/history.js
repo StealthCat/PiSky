@@ -24,6 +24,7 @@ const HistoryView = (() => {
   ];
   const chartIds = [...clockCharts.map(chart => chart.id), 'sat-count', 'dop-history'];
   const plots = {};
+  let sorting = {column: 4, descending: true};  // The satellite table starts with the longest time in the fix.
   let report = null, range = '24h', device = '', timer = null, hover = null, loading = false;
   let trackLayout = null, scatterLayout = null;
 
@@ -360,8 +361,28 @@ const HistoryView = (() => {
       const item = make('span'); item.append(Markers.icon(id, true), systemName(id)); return item;
     }));
   }
+  // Satellites ordered by a table column: 0 is the name, 1 to 5 the values after it.
+  function sortSatellites(list, column, descending) {
+    const order = column === 0
+      ? (a, b) => satelliteName(a[0]).localeCompare(satelliteName(b[0]), undefined, {numeric: true})
+      : (a, b) => a[column + 1] - b[column + 1];
+    return list.slice().sort((a, b) => (descending ? -1 : 1) * order(a, b));
+  }
   function listSatellites() {
-    const rows = (report.satellites[device] || []).slice().sort((a, b) => b[5] - a[5]).map(([key, system, first, last, peak, used, seen]) => {
+    [...get('satellite-columns').cells].forEach((cell, column) => {
+      const button = cell.firstChild.nodeType === 1 ? cell.firstChild : make('button', cell.textContent);
+      if (button !== cell.firstChild) {
+        button.type = 'button';
+        // A new column starts with names from A and with the largest values first.
+        button.onclick = () => { sorting = {column, descending: sorting.column === column ? !sorting.descending : column > 0}; listSatellites(); };
+        cell.replaceChildren(button);
+      }
+      const arrow = sorting.column === column ? (sorting.descending ? ' ↓' : ' ↑') : '';
+      button.textContent = button.textContent.replace(/ [↓↑]$/, '') + arrow;
+      if (arrow) cell.setAttribute('aria-sort', sorting.descending ? 'descending' : 'ascending');
+      else cell.removeAttribute('aria-sort');
+    });
+    const rows = sortSatellites(report.satellites[device] || [], sorting.column, sorting.descending).map(([key, system, first, last, peak, used, seen]) => {
       const row = make('tr'), name = make('td', satelliteName(key));
       name.prepend(Markers.icon(system, used > 0));
       row.append(name, ...[moment(first), moment(last), peak ? peak.toFixed(1) + ' dB-Hz' : '—', span(used), span(seen)].map(text => make('td', text)));
@@ -583,6 +604,6 @@ const HistoryView = (() => {
     get('history-device').onchange = event => { device = event.target.value; hover = null; render(); };
     get('coverage-scale').replaceChildren(...ramp.map(step => { const block = make('i'); block.style.background = step; return block; }));
   }
-  return {show, draw, ticks, scaleFor, color, ramp, span, spread, chosen};
+  return {show, draw, ticks, scaleFor, color, ramp, span, spread, chosen, sortSatellites};
 })();
 if (typeof module !== 'undefined') module.exports = HistoryView;
