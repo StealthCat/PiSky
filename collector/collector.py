@@ -136,7 +136,7 @@ def collect():
 if __name__ == "__main__":
     if CHRONY:
         threading.Thread(target=timing.monitor, daemon=True).start()
-    HISTORY = history.configured(ROOT)
+    HISTORY = history.configured(ROOT, chrony=CHRONY)
     if HISTORY is not None:
         threading.Thread(target=HISTORY.run, daemon=True).start()
     while True:

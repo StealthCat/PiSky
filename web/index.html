@@ -42,8 +42,8 @@
 <div id="history-controls" class="bar" hidden><label>Receiver <select id="history-device" aria-label="Receiver for history"></select></label><div id="history-range" role="group" aria-label="Period"></div></div></div>
 <div id="history-reports" hidden>
 <div class="metrics" id="records"></div>
-<section><h2>Fix and clock timeline</h2><p>When the position fix and the selected time source changed. Hover a bar for the times.<span id="timeline-note"></span></p><div id="timeline"></div></section>
-<section><h2>Clock quality</h2>
+<section><h2 id="timeline-title">Fix and clock timeline</h2><p><span id="timeline-about">When the position fix and the selected time source changed.</span> Hover a bar for the times.<span id="timeline-note"></span></p><div id="timeline"></div></section>
+<section class="needs-chrony"><h2>Clock quality</h2>
 <p>How far Chrony's clock strayed from its sources. Gaps mean the clock was not synchronized or nothing was recorded.</p>
 <div class="trend"><h3>Clock correction</h3><p>Offset of the system clock from the selected source · positive means fast</p><canvas id="clock-correction" aria-label="Clock correction over time"></canvas><small id="clock-correction-summary"></small></div>
 <div class="trend"><h3>RMS offset</h3><p>Long-term average size of the offset</p><canvas id="clock-rms" aria-label="RMS offset over time"></canvas><small id="clock-rms-summary"></small></div>
@@ -54,7 +54,7 @@
 <div class="trend"><h3>Satellites</h3><p>Satellites used in the fix, stacked by system, under the line of all satellites in view</p><canvas id="sat-count" aria-label="Satellites used by system and satellites in view over time"></canvas><div id="sat-count-legend" class="legend"></div></div>
 <div class="trend"><h3>Dilution of precision</h3><p>Lower means better geometry</p><canvas id="dop-history" aria-label="Position and horizontal dilution of precision over time"></canvas><div id="dop-history-legend" class="legend"></div></div>
 </section>
-<section><div class="bar"><h2>Time sources</h2><small>Sorted by error, smallest first · each trend has its own scale</small></div>
+<section class="needs-chrony"><div class="bar"><h2>Time sources</h2><small>Sorted by error, smallest first · each trend has its own scale</small></div>
 <div class="table" tabindex="0" aria-label="Chrony time source history"><table>
 <thead><tr><th>Source</th><th>Mean offset</th><th>Offset range</th><th>Mean ± error</th><th>Reach</th><th>Offset trend</th></tr></thead>
 <tbody id="source-history"></tbody></table></div>
