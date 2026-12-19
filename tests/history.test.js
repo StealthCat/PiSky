@@ -59,6 +59,12 @@ test('the satellite table sorts by name or by any of its values', () => {
   assert.strictEqual(list[0][0], '0:12');
 });
 
+test('satellites identified by PRN stay with their constellation in natural name order', () => {
+  const list = [['0:2', 0], ['P:310', 2], ['P:302', 2], ['2:12', 2]];
+  assert.deepStrictEqual(HistoryView.sortSatellites(list, 0, false).map(row => row[0]),
+    ['2:12', 'P:302', 'P:310', '0:2']);
+});
+
 test('the cursor uses time across sparse series and ignores gaps and out-of-window points', () => {
   const spec = {start: 61, end: 360, step: 60, times: [60, 120, 180, 300, 360],
     series: [{values: [1, 2, null, 3, 4]}]};
@@ -66,6 +72,7 @@ test('the cursor uses time across sparse series and ignores gaps and out-of-wind
   assert.strictEqual(HistoryView.nearestSample(spec, 122), 1);
   assert.strictEqual(HistoryView.nearestSample(spec, 180), -1);
   assert.strictEqual(HistoryView.nearestSample(spec, 237), -1);
-  assert.strictEqual(HistoryView.nearestSample(spec, 359), -1);
+  assert.strictEqual(HistoryView.nearestSample(spec, 359), 3);
+  assert.strictEqual(HistoryView.nearestSample(spec, 360), -1);
   assert.strictEqual(HistoryView.fraction(180, 60, 300), 0.5);
 });
