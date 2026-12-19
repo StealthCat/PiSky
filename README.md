@@ -153,7 +153,7 @@ sudo ./install.sh --configure
 
 It shows where history is kept now and offers to store it in a MySQL or MariaDB database, in the SQLite file, or not at all, and to change how long it is kept. When you switch, the menu:
 
-1. Asks for the server, port, user, database and password, and checks that it can connect before changing anything. If the database does not exist, the menu creates it and its tables, provided the user may do so. The user defaults to `pisky` and the database to the user name followed by the Pi's host name, such as `pisky_tock`. It offers to install the driver if it is missing.
+1. Asks for the server, port, user, database and password, and checks that it can connect before changing anything. If the database does not exist, the menu creates it and its tables, provided the user may do so. The user defaults to `pisky` and the database to the user name followed by the Pi's host name, in lowercase, such as `pisky_tock`. It offers to install the driver if it is missing.
 2. Stops PiSky, copies the history kept so far into the new store, and starts PiSky again. The charts continue where they left off.
 3. Writes the setting to `/etc/default/pi-sky`. When that file holds a database password, the menu makes it readable by root only.
 

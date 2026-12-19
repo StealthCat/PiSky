@@ -49,8 +49,8 @@ menu_moves_history() {
     sudo systemctl start mysql || sudo systemctl start mariadb
     admin="sudo mysql"
     if ! $admin -e 'SELECT 1' >/dev/null 2>&1; then admin="mysql -uroot -proot"; fi
-    # The menu's default database: the user name, then this machine's short host name.
-    db="pisky_$(hostname | cut -d. -f1)"
+    # The menu's default database: the user name, then this machine's short host name, in lowercase.
+    db="pisky_$(hostname | cut -d. -f1 | tr '[:upper:]' '[:lower:]')"
     # It does not exist yet, so the menu has to create it.
     $admin -e "DROP DATABASE IF EXISTS \`$db\`;"
     for from in localhost 127.0.0.1; do
