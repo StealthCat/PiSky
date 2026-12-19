@@ -5,6 +5,7 @@ import glob
 import ipaddress
 import math
 import os
+import shutil
 import socket
 import subprocess
 import time
@@ -13,6 +14,12 @@ _latest = (0, {"error": "Waiting for Chrony"})
 _resolver = ThreadPoolExecutor(max_workers=4, thread_name_prefix="source-name")
 _lookups = {}
 CONFIGS = ("/etc/chrony/chrony.conf", "/etc/chrony.conf")
+PATH = "/usr/local/bin:/usr/bin:/bin:/usr/sbin"
+
+
+def installed():
+    """Tell whether this system has the chronyc client the reports come from."""
+    return shutil.which("chronyc", path=PATH) is not None
 
 
 def resolve_name(address):
@@ -128,7 +135,7 @@ def mark_noselect(sources, configured):
 def query(command, names="-n"):
     output = subprocess.run(
         ["chronyc", names, "-c", command], check=True, capture_output=True,
-        text=True, timeout=3, env={"LC_ALL": "C", "PATH": "/usr/local/bin:/usr/bin:/bin:/usr/sbin"}
+        text=True, timeout=3, env={"LC_ALL": "C", "PATH": PATH}
     ).stdout
     return list(csv.reader(output.splitlines()))
 

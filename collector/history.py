@@ -285,6 +285,8 @@ class History:
 
     def observe_clock(self, now, chrony):
         pending = self.pending
+        if chrony is None:   # Chrony is not installed, so there is no clock to follow.
+            return
         if all(finite(chrony.get(field)) for field in CLOCK_FIELDS):
             entry = pending.minutes.setdefault(int(now // 60) * 60, [0.0] * len(CLOCK_FIELDS) + [0])
             for index, field in enumerate(CLOCK_FIELDS):

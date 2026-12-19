@@ -68,7 +68,7 @@ The collector samples every five seconds, averages the samples and writes them o
 
 ## Install on Raspberry Pi OS or Ubuntu
 
-Start with a working **gpsd** receiver on `127.0.0.1:2947`, Python 3, systemd and one supported web server. Run `gpspipe -w` if available and look for `SKY` and `TPV` reports. Press Ctrl+C to exit. Chrony is optional. GPS monitoring works independently.
+Start with a working **gpsd** receiver on `127.0.0.1:2947`, Python 3, systemd and one supported web server. Run `gpspipe -w` if available and look for `SKY` and `TPV` reports. Press Ctrl+C to exit. Chrony is optional. GPS monitoring works independently, and the **Chrony** tab appears only when `chronyc` is installed. PiSky checks each time its service starts, so run `sudo systemctl restart pi-sky` after installing or removing Chrony.
 
 > [!IMPORTANT]
 > Anyone who can reach the dashboard or its `state.json` endpoint can read receiver coordinates and time-source addresses. Keep both on a trusted network or protect them with access controls.
@@ -188,6 +188,7 @@ This stops the service and removes `/opt/pi-sky`, the systemd unit and the PiSky
 | Waiting for a sky report | Check `gpspipe -w` for fresh `SKY` messages and compare the device path with `GPSD_DEVICE`. |
 | Dashboard loads but data is missing | Open `state.json` under the same URL path as the dashboard. For a shared site, try `/pisky/state.json`. |
 | History tab reports a database problem | Run `journalctl -u pi-sky -n 40 --no-pager` for the cause. For MySQL, check `HISTORY_DATABASE`, that `python3-pymysql` is installed and that the Pi can reach the server. |
+| No Chrony tab | Check that `chronyc` is installed, then run `sudo systemctl restart pi-sky`. PiSky looks for it when the service starts. |
 | GPS works but Chrony is empty | Run `chronyc tracking` and `chronyc sources -v` on the Pi. Confirm local chronyd permits monitoring by the service user. |
 | Source names appear as IP addresses | Check `getent hosts <address>` on the Pi. Failed lookups retry after one minute. Successful results refresh after five minutes. |
 | Existing nginx site returns 404 | Check the snippet is inside the correct server block, test with `sudo nginx -t`, then reload nginx. |
