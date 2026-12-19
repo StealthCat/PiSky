@@ -5,8 +5,10 @@ path=
 server=
 uninstall=
 remove_history=
+configure=
 usage() {
     echo "Usage: sudo sh install.sh [--path /pisky] [--server nginx|lighttpd|apache2]" >&2
+    echo "       sudo sh install.sh --configure" >&2
     echo "       sudo sh install.sh --uninstall [--remove-history]" >&2
     exit 2
 }
@@ -82,10 +84,21 @@ while [ $# -gt 0 ]; do
         --server) [ $# -gt 1 ] || usage; server=$2; shift ;;
         --uninstall) uninstall=yes ;;
         --remove-history) remove_history=yes ;;
+        --configure) configure=yes ;;
         *) usage ;;
     esac
     shift
 done
+if [ -n "$configure" ]; then
+    # A menu for where history is kept: SQLite or MySQL, moving the history across.
+    if [ -n "${set_path-}" ] || [ -n "$server" ] || [ -n "$uninstall" ] || [ -n "$remove_history" ]; then usage; fi
+    need_root
+    if [ ! -f /opt/pi-sky/configure.py ]; then
+        echo "Install PiSky first: sudo sh install.sh" >&2
+        exit 1
+    fi
+    exec python3 /opt/pi-sky/configure.py
+fi
 if [ -n "$uninstall" ]; then
     if [ -n "${set_path-}" ] || [ -n "$server" ]; then usage; fi
     need_root

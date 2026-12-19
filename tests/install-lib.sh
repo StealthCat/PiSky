@@ -31,6 +31,45 @@ history_served() {
     sudo test -s /var/lib/pi-sky/history.db
 }
 
+# stored_in URL STORE: history.json under URL comes to report STORE.
+stored_in() {
+    for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+        if curl -fsS "$1/history.json" | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin).get("store") != sys.argv[1])' "$2" 2>/dev/null; then return 0; fi
+        sleep 1
+    done
+    curl -sS "$1/history.json" >&2
+    return 1
+}
+
+# menu_moves_history URL: the --configure menu moves history to MySQL and back,
+# taking the rows along. Uses the machine's MySQL or MariaDB server, installing one if needed.
+menu_moves_history() {
+    if ! command -v mysql >/dev/null; then sudo apt-get install -y mariadb-server; fi
+    sudo apt-get install -y python3-pymysql python3-cryptography
+    sudo systemctl start mysql || sudo systemctl start mariadb
+    admin="sudo mysql"
+    if ! $admin -e 'SELECT 1' >/dev/null 2>&1; then admin="mysql -uroot -proot"; fi
+    $admin -e "DROP DATABASE IF EXISTS pisky; CREATE DATABASE pisky;"
+    for from in localhost 127.0.0.1; do
+        $admin -e "DROP USER IF EXISTS 'pisky'@'$from'; CREATE USER 'pisky'@'$from' IDENTIFIED BY 'p@ss w0rd';
+            GRANT ALL ON pisky.* TO 'pisky'@'$from';"
+    done
+    # Answers: MySQL, server, port, database, user, password, copy, quit.
+    printf '%s\n' 1 127.0.0.1 '' '' '' 'p@ss w0rd' y q | sudo ./install.sh --configure | tee /tmp/menu
+    grep -E 'Copied [1-9][0-9]* rows?\.' /tmp/menu
+    if grep -F 'p@ss' /tmp/menu; then exit 1; fi
+    sudo grep -Fx 'HISTORY_DATABASE=mysql://pisky:p%40ss%20w0rd@127.0.0.1/pisky' /etc/default/pi-sky
+    test "$(sudo stat -c %a /etc/default/pi-sky)" = 600
+    systemctl is-active pi-sky
+    stored_in "$1" 'MySQL on 127.0.0.1'
+    test "$($admin -N -e 'SELECT COUNT(*) FROM pisky.pisky_mark')" -gt 0
+    printf '%s\n' 2 y q | sudo ./install.sh --configure | tee /tmp/menu
+    grep -E 'Copied [1-9][0-9]* rows?\.' /tmp/menu
+    if sudo grep -E '^HISTORY_DATABASE=' /etc/default/pi-sky; then exit 1; fi
+    systemctl is-active pi-sky
+    stored_in "$1" SQLite
+}
+
 redirects() {
     curl -fsS -o /dev/null -w '%{redirect_url}' "$1" | grep -Fx "$1/"
 }

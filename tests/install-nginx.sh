@@ -28,6 +28,7 @@ grep -F 'aria-controls="gps" aria-selected="true"' /tmp/gps.html
 curl -gfsS --noproxy '*' 'http://[::1]/app.js' | cmp web/app.js -
 curl --retry 5 --retry-all-errors -fsS http://127.0.0.1/state.json | python3 -c 'import json,sys; assert isinstance(json.load(sys.stdin)["devices"], dict)'
 history_served http://127.0.0.1
+menu_moves_history http://127.0.0.1
 
 # Under a path of an existing site. The dedicated site goes away, the welcome
 # site returns, and its regex location must not take the dashboard's scripts.

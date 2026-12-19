@@ -139,9 +139,27 @@ HISTORY_LONG_DAYS=365
 HISTORY_DATABASE=mysql://pisky:password@db.example.lan/pisky
 ```
 
+#### Switching between SQLite and MySQL
+
+The quickest way to change where history is kept is the menu:
+
+```bash
+sudo ./install.sh --configure
+```
+
+It shows where history is kept now and offers to store it in a MySQL or MariaDB database, in the SQLite file, or not at all, and to change how long it is kept. When you switch, the menu:
+
+1. Asks for the server, port, database, user and password, and checks that it can connect before changing anything. It offers to install the driver if it is missing.
+2. Stops PiSky, copies the history kept so far into the new store, and starts PiSky again. The charts continue where they left off.
+3. Writes the setting to `/etc/default/pi-sky`. When that file holds a database password, the menu makes it readable by root only.
+
+The old store is left as it is, so you can switch back. Rows already in the new store stay, except where a copied row has the same key. When moving from MySQL to SQLite, only this Pi's rows are copied, because the database may hold other Pis.
+
+#### Setting up MySQL by hand
+
 To use a MySQL or MariaDB server instead of the SQLite file:
 
-1. On the Pi, install the driver: `sudo apt install python3-pymysql`.
+1. On the Pi, install the driver: `sudo apt install python3-pymysql`. For MySQL 8 or later, also install `python3-cryptography`, which its password check needs.
 2. On the database server, create a database and a user that may create tables in it:
 
    ```sql
@@ -187,7 +205,7 @@ This stops the service and removes `/opt/pi-sky`, the systemd unit and the PiSky
 | Collector unavailable or stale | Run `systemctl status pi-sky` and `journalctl -u pi-sky -n 40 --no-pager`. |
 | Waiting for a sky report | Check `gpspipe -w` for fresh `SKY` messages and compare the device path with `GPSD_DEVICE`. |
 | Dashboard loads but data is missing | Open `state.json` under the same URL path as the dashboard. For a shared site, try `/pisky/state.json`. |
-| History tab reports a database problem | Run `journalctl -u pi-sky -n 40 --no-pager` for the cause. For MySQL, check `HISTORY_DATABASE`, that `python3-pymysql` is installed and that the Pi can reach the server. |
+| History tab reports a database problem | Run `journalctl -u pi-sky -n 40 --no-pager` for the cause. For MySQL, check `HISTORY_DATABASE`, that `python3-pymysql` is installed and that the Pi can reach the server, or run `sudo ./install.sh --configure` to enter the details again. |
 | No Chrony tab | Check that `chronyc` is installed, then run `sudo systemctl restart pi-sky`. PiSky looks for it when the service starts. |
 | GPS works but Chrony is empty | Run `chronyc tracking` and `chronyc sources -v` on the Pi. Confirm local chronyd permits monitoring by the service user. |
 | Source names appear as IP addresses | Check `getent hosts <address>` on the Pi. Failed lookups retry after one minute. Successful results refresh after five minutes. |
