@@ -19,7 +19,6 @@ dt{font-size:.87rem;color:#abc2ca}dd{margin:3px 0 0}
 .reach .hit{background:#77edc2}
 #clock-status{color:#ffca91}#clock-status.synced{color:#8ee5c5}
 @media(max-width:760px){#chrony .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
-body:has(#history:not([hidden])){max-width:none}
 #history{position:relative;font-variant-numeric:tabular-nums}
 #history section+section,#history .plots+section{margin-top:18px}#history .plots section+section{margin-top:0}
 #history-status{color:#ffca91}
