@@ -66,6 +66,7 @@ test('the cursor uses time across sparse series and ignores gaps and out-of-wind
   assert.strictEqual(HistoryView.nearestSample(spec, 122), 1);
   assert.strictEqual(HistoryView.nearestSample(spec, 180), -1);
   assert.strictEqual(HistoryView.nearestSample(spec, 237), -1);
-  assert.strictEqual(HistoryView.nearestSample(spec, 359), -1);
+  assert.strictEqual(HistoryView.nearestSample(spec, 359), 3);
+  assert.strictEqual(HistoryView.nearestSample(spec, 360), -1);
   assert.strictEqual(HistoryView.fraction(180, 60, 300), 0.5);
 });

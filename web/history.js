@@ -24,7 +24,6 @@ const HistoryView = (() => {
   ];
   const chartIds = [...clockCharts.map(chart => chart.id), 'sat-count', 'dop-history'];
   const plots = {};
-  const leftMargin = 84, rightMargin = 14;
   const fraction = (time, start, end) => (time - start) / (end - start);
   const inWindow = (t, spec) => t >= spec.start && t < spec.end;
   let timelineFrame = null;
@@ -94,7 +93,7 @@ const HistoryView = (() => {
   // Series marked area are stacked from zero; the others are lines. A null value breaks a line.
   function plot(id, spec) {
     const canvas = get(id), height = 190, {c, width} = prepare(canvas, height);
-    const box = {left:leftMargin, right:width - rightMargin, top:12, bottom:height - 26};
+    const box = {left:0, right:width, top:12, bottom:height - 26};
     const {times, series} = spec, areas = series.filter(s => s.area), lines = series.filter(s => !s.area);
     const stacked = times.map((_, i) => areas.some(s => finite(s.values[i]))
       ? areas.reduce((sum, s) => sum + (s.values[i] || 0), 0) : null);
@@ -114,7 +113,6 @@ const HistoryView = (() => {
     for (const tick of marks) {
       const py = y(tick * scale.factor);
       c.strokeStyle = tick === 0 ? '#41616c' : grid; c.beginPath(); c.moveTo(box.left, py); c.lineTo(box.right, py); c.stroke();
-      c.fillStyle = muted; c.textAlign = 'right'; c.fillText(label(tick), box.left - 8, py, box.left - 10);
     }
     c.textBaseline = 'alphabetic'; c.fillStyle = muted;
     const parts = width < 560 ? 2 : 4;
@@ -137,12 +135,14 @@ const HistoryView = (() => {
         if (top[i] === null) continue;
         let end = i;
         while (end + 1 < times.length && top[end + 1] !== null && times[end + 1] - times[end] <= spec.step * 1.5) end++;
-        const half = Math.max(1, (x(spec.step) - x(0)) / 2);
+        const until = x(Math.min(spec.end, times[end] + spec.step));
         c.beginPath();
-        if (end === i) c.rect(x(times[i]) - half, y(top[i]), half * 2, y(base[i]) - y(top[i]));
+        if (end === i) c.rect(x(times[i]), y(top[i]), until - x(times[i]), y(base[i]) - y(top[i]));
         else {
           c.moveTo(x(times[i]), y(base[i]));
           for (let k = i; k <= end; k++) c.lineTo(x(times[k]), y(top[k]));
+          c.lineTo(until, y(top[end]));
+          c.lineTo(until, y(base[end]));
           for (let k = end; k >= i; k--) c.lineTo(x(times[k]), y(base[k]));
           c.closePath();
         }
@@ -156,10 +156,32 @@ const HistoryView = (() => {
       line.values.forEach((value, i) => {
         if (!finite(value)) return;
         const px = x(times[i]), py = y(value);
-        if (joined(i, line.values)) c.lineTo(px, py); else { c.moveTo(px, py); c.lineTo(px + 0.01, py); }
+        if (joined(i, line.values)) c.lineTo(px, py); else c.moveTo(px, py);
+        // A timestamp marks the start of an average. Show its whole interval,
+        // including isolated readings, without extending it through a gap.
+        if (!joined(i + 1, line.values) || !finite(line.values[i + 1])) {
+          c.lineTo(x(Math.min(spec.end, times[i] + spec.step)), py);
+        }
       });
       c.stroke();
     }
+    // Keep the time axis edge to edge. Move the scale out of the way
+    // when the cursor is inspecting the first few samples.
+    c.save();
+    const right = hover && inWindow(hover.time, spec) && x(hover.time) < 88;
+    c.textAlign = right ? 'right' : 'left';
+    c.textBaseline = 'middle';
+    c.lineJoin = 'round';
+    c.strokeStyle = surface;
+    c.lineWidth = 4;
+    c.fillStyle = ink;
+    for (const tick of marks) {
+      const text = label(tick), px = right ? width - 4 : 4;
+      const py = Math.max(box.top + 8, y(tick * scale.factor) - 9);
+      c.strokeText(text, px, py);
+      c.fillText(text, px, py);
+    }
+    c.restore();
     c.lineWidth = 1; c.lineCap = 'butt';
     if (hover && inWindow(hover.time, spec)) {
       const px = x(hover.time), index = times.indexOf(hover.time);
@@ -293,10 +315,6 @@ const HistoryView = (() => {
     }));
     const axis = make('div', undefined, 'axis');
     axis.append(make('span', when(start, period)), make('span', when(start + period / 2, period)), make('span', when(end, period)));
-    for (const item of [...get('timeline').querySelectorAll('.strip'), axis]) {
-      item.style.marginLeft = leftMargin + 'px';
-      item.style.marginRight = rightMargin + 'px';
-    }
     get('timeline').append(tracks.length ? axis : make('p', 'Nothing recorded yet.'));
     get('timeline-note').textContent = period < selected.seconds ? ' The timeline is kept for ' + report.days + ' days.' : '';
   }
@@ -509,7 +527,8 @@ const HistoryView = (() => {
   function nearestSample(spec, time) {
     let index = -1;
     spec.times.forEach((t, i) => {
-      if (!inWindow(t, spec) || Math.abs(t - time) > spec.step / 2) return;
+      // The last point in a run is drawn through the end of its bucket.
+      if (!inWindow(t, spec) || time < t - spec.step / 2 || time >= t + spec.step) return;
       if (!spec.series.some(s => finite(s.values[i]))) return;
       if (index < 0 || Math.abs(t - time) < Math.abs(spec.times[index] - time)) index = i;
     });
