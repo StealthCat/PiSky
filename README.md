@@ -176,7 +176,7 @@ To use a MySQL or MariaDB server instead of the SQLite file:
 4. The settings file now holds a password, so make it private: `sudo chmod 600 /etc/default/pi-sky`.
 5. Run `sudo systemctl restart pi-sky`.
 
-PiSky creates its tables, all named `pisky_…`, on the first connection. Every row carries the Pi's host name, so several Pis can share one database. If the database cannot be reached, the History tab says so, the rest of the dashboard keeps working, and up to a day of samples wait in memory until the database returns.
+PiSky encrypts the connection with TLS whenever the server offers it, so a server set to `require_secure_transport` works without extra settings. It does not check the server's certificate. PiSky creates its tables, all named `pisky_…`, on the first connection. Every row carries the Pi's host name, so several Pis can share one database. If the database cannot be reached, the History tab says so, the rest of the dashboard keeps working, and up to a day of samples wait in memory until the database returns.
 
 The database never holds coordinates. Position scatter is stored as counts of fixes by distance from a reference point, and that point stays on the Pi in `/var/lib/pi-sky/origins.json`.
 

@@ -1,4 +1,6 @@
 import json
+import ssl
+import types
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -197,6 +199,37 @@ class HistoryTests(unittest.TestCase):
             self.assertTrue(remote.database.mysql)
             self.assertEqual(remote.database.describe(), "MySQL on db.lan")
             self.assertNotIn("p@ss", remote.database.describe())
+
+    def test_mysql_connects_encrypted_and_falls_back_without_tls(self):
+        class OperationalError(Exception):
+            pass
+        class Connection:
+            def cursor(self): return self
+            def execute(self, statement, values): pass
+            description = None
+            def close(self): pass
+            def commit(self): pass
+        calls = []
+        def connect(**settings):
+            calls.append(settings)
+            if refuse and "ssl" in settings:
+                raise OperationalError(*refuse)
+            return Connection()
+        driver = types.SimpleNamespace(connect=connect, err=types.SimpleNamespace(MySQLError=OperationalError))
+        with patch.dict(sys.modules, {"pymysql": driver}):
+            refuse = None
+            history.Database("mysql://u:p@db.lan/pisky").connect()
+            context = calls[0]["ssl"]
+            self.assertEqual((len(calls), context.verify_mode, context.check_hostname), (1, ssl.CERT_NONE, False))
+            # A server without TLS is refused in two ways; the plain connection still works.
+            for refuse in ((2026, "SSL is required but the server doesn't support it"), (1043, "Bad handshake")):
+                history.Database("mysql://u:p@db.lan/pisky").connect()
+                self.assertNotIn("ssl", calls[-1])
+            self.assertEqual(len(calls), 5)
+            refuse = (1045, "Access denied")
+            with self.assertRaises(OperationalError):
+                history.Database("mysql://u:p@db.lan/pisky").connect()
+            self.assertEqual(len(calls), 6)
 
     def test_mysql_statements_use_its_placeholders(self):
         class Cursor:
