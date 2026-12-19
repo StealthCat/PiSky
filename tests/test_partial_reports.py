@@ -23,6 +23,14 @@ class PartialReportTests(unittest.TestCase):
                 collector.publish(self.devices, True)
             return json.loads((Path(directory) / "state.json").read_text())["devices"].get("receiver", {})
 
+    def test_chrony_report_follows_the_start_check(self):
+        for found in (False, True):
+            with TemporaryDirectory() as directory, patch.object(collector, "ROOT", Path(directory)), \
+                    patch.object(collector, "CHRONY", found):
+                collector.publish({}, True)
+                state = json.loads((Path(directory) / "state.json").read_text())
+            self.assertEqual("chrony" in state, found)
+
     def test_summary_preserves_detail_until_detail_expires(self):
         satellites = [{"PRN": 1, "used": True}]
         self.report("SKY", 0, satellites=satellites)

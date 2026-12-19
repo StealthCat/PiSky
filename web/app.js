@@ -5,6 +5,8 @@ const number = Number.isFinite;
 const fmt = (n, units = '', digits = 0) => number(n) ? n.toFixed(digits) + units : '—';
 const radians = degrees => degrees * Math.PI / 180;
 let data = {devices:{}};
+// The collector reports Chrony only when it found it installed at its start.
+let hasChrony = false;
 function satellites(sky) {
   const grouped = new Map();
   for (const s of sky?.satellites || []) {
@@ -100,6 +102,12 @@ async function refresh(){
     if(!r.ok)throw Error();
     const age=Date.parse(r.headers.get('Date'))-Date.parse(r.headers.get('Last-Modified'));
     data=age>10000?{devices:{},error:'Collector stopped updating'}:await r.json();
+    // A stale or failed fetch says nothing about Chrony, so the tab stays as it was.
+    if(!data.error&&hasChrony!==(data.chrony!=null)){
+      hasChrony=!hasChrony;
+      el('chrony-tab').hidden=!hasChrony;
+      readPanel();
+    }
   }catch{data={devices:{},error:'Collector unavailable'};}
   if(typeof data.host==='string'&&data.host){
     const host=data.host.toLowerCase().replace(/(^|[^a-z0-9])([a-z])/g,(m,gap,letter)=>gap+letter.toUpperCase());
@@ -110,6 +118,7 @@ async function refresh(){
 }
 el('device').onchange=render;
 function selectPanel(name) {
+  if (!hasChrony) name = 'gps';
   for (const id of ['gps','chrony']) {
     const active = id === name;
     el(id).hidden = !active;
