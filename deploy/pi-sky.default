@@ -8,7 +8,10 @@
 # Seconds a satellite stays listed after gpsd last reported it.
 #SATELLITE_HOLD=30
 
-# Where the History tab keeps its data. The default is a SQLite file,
+# Where the History tab keeps its data. "sudo ./install.sh --configure" opens a
+# menu that changes this and moves the history across.
+#
+# The default is a SQLite file,
 # /var/lib/pi-sky/history.db. To use a MySQL or MariaDB server, install the
 # driver with "sudo apt install python3-pymysql", give a line like the one
 # below, and protect the password with "sudo chmod 600 /etc/default/pi-sky".
