@@ -481,6 +481,8 @@ const HistoryView = (() => {
       ' m and 95% within ' + tidy(Math.max(stats.most, cell / 2)) + ' m of the average position';
   }
 
+  // False only when the collector says Chrony was not installed when it started.
+  const clocked = () => report.chrony !== false;
   function drawRecords() {
     const same = text => text;
     const tiles = [
@@ -490,7 +492,7 @@ const HistoryView = (() => {
       ['fix', 'Longest 3D fix', span, same],
       ['sync', 'Longest synchronized', span, same]
     ];
-    get('records').replaceChildren(...tiles.map(([key, title, show, describe]) => {
+    get('records').replaceChildren(...tiles.filter(([key]) => key !== 'sync' || clocked()).map(([key, title, show, describe]) => {
       const tile = make('article'), record = report.records[key];
       tile.append(make('small', title), make('strong', record ? show(record[0]) : '—'),
         make('small', record ? describe(record[2]) + ' · ' + moment(record[1]) : 'Nothing recorded yet'));
@@ -595,7 +597,7 @@ const HistoryView = (() => {
   function draw() {
     if (!report || report.error || !report.ranges || get('history-reports').hidden) return;
     const selected = chosen(report.ranges, range);
-    drawClock(selected);
+    if (clocked()) drawClock(selected);
     drawSatellites(selected);
     drawSky();
     drawTracks();
@@ -631,9 +633,14 @@ const HistoryView = (() => {
     for (const node of document.querySelectorAll('.history-days')) node.textContent = report.days;
     get('history-tip').hidden = true;
     get('timeline').classList.remove('with-cursor');
+    // The clock's charts, sources and record belong to Chrony, which the collector looks for at its start.
+    for (const node of document.querySelectorAll('#history .needs-chrony')) node.hidden = !clocked();
+    get('timeline-title').textContent = clocked() ? 'Fix and clock timeline' : 'Fix timeline';
+    get('timeline-about').textContent = clocked()
+      ? 'When the position fix and the selected time source changed.' : 'When the position fix changed.';
     drawRecords();
     drawTimeline(selected);
-    drawSources(selected);
+    if (clocked()) drawSources(selected);
     listSatellites();
     draw();
   }

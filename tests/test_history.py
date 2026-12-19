@@ -114,6 +114,32 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(keys()[-1], "3y")
         db.connection.rollback()
 
+    def test_without_chrony_nothing_about_the_clock_is_recorded_or_published(self):
+        timing = {**chrony(), "sources": [{"name": "PPS", "state": "*", "reach": 255, "adjusted": 1e-6}]}
+        self.history.observe(self.receiver(mode=3), timing)
+        self.clock.now = START + 400
+        self.history.observe(self.receiver(mode=3), timing)
+        self.clock.now = START + 700
+        self.assertTrue(self.history.flush())
+        report = self.published()
+        self.assertTrue(report["chrony"])
+        self.assertTrue(report["ranges"][0]["points"] and report["ranges"][0]["detail"]["sources"])
+        self.assertIn("clock", [track["key"] for track in report["timeline"]["tracks"]])
+        # Chrony is gone at the next start: the clock history stays stored but is left out.
+        self.history.chrony = False
+        self.history.observe(self.receiver(mode=3), timing)
+        self.clock.now = START + 800
+        self.assertTrue(self.history.flush())
+        report = self.published()
+        self.assertFalse(report["chrony"])
+        self.assertEqual([r["points"] for r in report["ranges"]], [[]] * len(report["ranges"]))
+        self.assertEqual([r["detail"]["sources"] for r in report["ranges"]], [{}] * len(report["ranges"]))
+        self.assertTrue(report["ranges"][0]["detail"]["gps"])
+        self.assertNotIn("clock", [track["key"] for track in report["timeline"]["tracks"]])
+        self.assertNotIn("sync", report["records"])
+        db = self.history.database
+        self.assertEqual(db.run("SELECT MAX(t) FROM pisky_clock_minute")[0][0], START + 360)
+
     def test_database_fault_keeps_samples_for_the_next_try(self):
         self.history.observe(sky((100, 30, 35)), chrony())
         self.clock.now = START + 70

@@ -279,7 +279,11 @@ class Pending:
 
 
 class History:
-    def __init__(self, target, runtime, days=7.0, long_days=365.0, host=None, clock=time.time, state=None):
+    def __init__(self, target, runtime, days=7.0, long_days=365.0, host=None, clock=time.time, state=None,
+                 chrony=True):
+        # Whether the collector found Chrony at its start. Without it, nothing about the
+        # clock is recorded, read back or published, even if earlier history holds some.
+        self.chrony = chrony
         self.database = Database(target)
         self.runtime = Path(runtime)
         self.days = days
@@ -329,7 +333,7 @@ class History:
 
     def observe_clock(self, now, chrony):
         pending = self.pending
-        if chrony is None:   # Chrony is not installed, so there is no clock to follow.
+        if chrony is None or not self.chrony:   # Chrony is not installed, so there is no clock to follow.
             return
         if all(finite(chrony.get(field)) for field in CLOCK_FIELDS):
             entry = pending.minutes.setdefault(int(now // 60) * 60, [0.0] * len(CLOCK_FIELDS) + [0])
@@ -603,9 +607,12 @@ class History:
 
     def oldest(self):
         """The time of the earliest stored value, or None when nothing is stored."""
-        def first(*tables):
-            times = [row[0][0] for row in (self.database.run(
-                "SELECT MIN(t) FROM %s WHERE host = ?" % table, (self.host,)) for table in tables)
+        def first(clock, values):
+            # Without Chrony only the receivers' values count, not the clock's or its sources'.
+            queries = ["SELECT MIN(t) FROM %s WHERE host = ?" % clock] if self.chrony else []
+            queries.append("SELECT MIN(t) FROM %s WHERE host = ?%s" % (
+                values, "" if self.chrony else " AND subject NOT LIKE 'source %'"))
+            times = [row[0][0] for row in (self.database.run(query, (self.host,)) for query in queries)
                      if row and row[0][0] is not None]
             return int(min(times)) if times else None
         recent, long = first("pisky_clock_minute", "pisky_series_recent"), first("pisky_clock_hour", "pisky_series_day")
@@ -624,6 +631,8 @@ class History:
         return [period for index, period in enumerate(PERIODS) if index == 0 or age > PERIODS[index - 1][2]]
 
     def series(self, table, now, since, step):
+        if not self.chrony:
+            return {"step": step, "points": []}
         rows = self.database.run(
             "SELECT t - t %% %d, AVG(correction), AVG(rms), AVG(frequency), AVG(skew) FROM %s "
             "WHERE host = ? AND t >= ? AND t < ? GROUP BY t - t %% %d ORDER BY 1" % (step, table, step),
@@ -644,6 +653,8 @@ class History:
             if value is None or not 0 <= index < count:
                 continue
             if subject.startswith("source "):
+                if not self.chrony:
+                    continue
                 group = sources.setdefault(subject[7:], {"label": self.labels.get(subject, subject[7:])})
             else:
                 group = gps.setdefault(subject, {})
@@ -654,6 +665,8 @@ class History:
         events = {}
         for track, t, value in self.database.run(
                 "SELECT track, t, value FROM pisky_event WHERE host = ? ORDER BY track, t", (self.host,)):
+            if track == "clock" and not self.chrony:
+                continue
             changes = events.setdefault(track, [])
             if t <= now and (not changes or changes[-1][1] != value):
                 changes.append((int(t), value))
@@ -738,8 +751,11 @@ class History:
         records = {name[7:]: [float(value), int(t), detail] for name, value, t, detail in db.run(
             "SELECT name, value, t, detail FROM pisky_mark WHERE host = ? AND name LIKE 'record:%'", (host,))}
         timeline = self.timeline(int(now), int(now - span), records)
+        if not self.chrony:
+            records.pop("sync", None)
         db.commit()
         return {"generated": int(now), "host": host, "store": db.describe(), "days": self.days,
+                "chrony": self.chrony,
                 "fields": list(CLOCK_FIELDS), "ranges": ranges,
                 "sky": {"azStep": AZ_STEP, "elStep": EL_STEP, "devices": sky},
                 "timeline": {"seconds": int(span), "tracks": timeline},
@@ -789,7 +805,7 @@ class History:
             time.sleep(FLUSH_SECONDS - self.clock() % FLUSH_SECONDS + 1)
 
 
-def configured(runtime, environ=os.environ):
+def configured(runtime, environ=os.environ, chrony=True):
     """Build the history from the service settings, or None when it is switched off."""
     target = (environ.get("HISTORY_DATABASE") or "").strip()
     if target.lower() in ("off", "none", "no", "false", "0"):
@@ -803,4 +819,5 @@ def configured(runtime, environ=os.environ):
         return None
     days = number_setting("HISTORY_DAYS", 7.0, 1, environ)
     long_days = number_setting("HISTORY_LONG_DAYS", 365.0, 0, environ)
-    return History(target, runtime, days, long_days, state=environ.get("STATE_DIRECTORY", "").split(":")[0] or None)
+    return History(target, runtime, days, long_days, state=environ.get("STATE_DIRECTORY", "").split(":")[0] or None,
+                   chrony=chrony)
