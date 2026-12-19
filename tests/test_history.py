@@ -214,10 +214,12 @@ class HistoryTests(unittest.TestCase):
             calls.append(settings)
             if refuse and "ssl" in settings:
                 raise OperationalError(*refuse)
+            if plain and "ssl" not in settings:
+                raise OperationalError(*plain)
             return Connection()
         driver = types.SimpleNamespace(connect=connect, err=types.SimpleNamespace(MySQLError=OperationalError))
         with patch.dict(sys.modules, {"pymysql": driver}):
-            refuse = None
+            refuse = plain = None
             history.Database("mysql://u:p@db.lan/pisky").connect()
             context = calls[0]["ssl"]
             self.assertEqual((len(calls), context.verify_mode, context.check_hostname), (1, ssl.CERT_NONE, False))
@@ -230,6 +232,12 @@ class HistoryTests(unittest.TestCase):
             with self.assertRaises(OperationalError):
                 history.Database("mysql://u:p@db.lan/pisky").connect()
             self.assertEqual(len(calls), 6)
+            # When the plain retry fails too, the error that explains the failure is the one raised.
+            for plain, shown in (((3159, "insecure transport"), 1043), ((1045, "Access denied"), 1045)):
+                refuse = (1043, "Bad handshake")
+                with self.assertRaises(OperationalError) as raised:
+                    history.Database("mysql://u:p@db.lan/pisky").connect()
+                self.assertEqual(raised.exception.args[0], shown)
 
     def test_mysql_statements_use_its_placeholders(self):
         class Cursor:
