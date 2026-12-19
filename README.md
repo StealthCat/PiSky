@@ -53,7 +53,7 @@ Open **Chrony** or bookmark the dashboard URL with `#chrony` appended. Start wit
 
 ### History
 
-The History tab shows what the clock, the satellites and the position did over time. Buttons switch between the last 24 hours, the retention period and a year of long-term averages. The year button appears once PiSky has stored more than the retention period covers.
+The History tab shows what the clock, the satellites and the position did over time. Buttons switch the period, from 2 hours through 24 hours, 7 days and 1 year up to 10 years. A period appears once PiSky has stored more history than the period before it shows. Periods longer than `HISTORY_DAYS` are drawn from the long-term averages, and none is offered beyond `HISTORY_LONG_DAYS`.
 
 ![History tab showing records, a timeline of the clock source and position fix over seven days, and the clock correction chart](docs/screenshots/history.png)
 
@@ -137,6 +137,7 @@ History is on by default and needs no setup. It is kept in a SQLite file at `/va
 HISTORY_DAYS=7
 
 # Days of long-term averages: hourly for the clock, daily for the rest. Zero keeps none.
+# Raise it for the periods beyond 1 year, up to 3650 for 10 years.
 HISTORY_LONG_DAYS=365
 
 # Where history is stored. Leave unset for the SQLite file. Use "off" to keep no history.
