@@ -22,7 +22,7 @@ dt{font-size:.87rem;color:#abc2ca}dd{margin:3px 0 0}
 #history{position:relative;font-variant-numeric:tabular-nums}
 #history section+section,#history .plots+section{margin-top:18px}#history .plots section+section{margin-top:0}
 #history-status{color:#ffca91}
-#history-range{display:flex;gap:4px;padding:3px;background:#071118;border-radius:8px}
+#history-range{display:flex;flex-wrap:wrap;gap:4px;padding:3px;background:#071118;border-radius:8px}
 #history-range button{font:inherit;font-size:.9rem;cursor:pointer;background:transparent;color:#abc2ca;border:0;border-radius:6px;padding:5px 14px}
 #history-range [aria-pressed=true]{color:#09251e;background:#8ee5c5}
 #records{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}#records strong{font-size:1.35rem}

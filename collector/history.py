@@ -29,6 +29,16 @@ LOWER_IS_BETTER = {"pdop"}
 PRN_RANGES = ((1, 32, 0), (33, 64, 1), (65, 96, 6), (120, 158, 1), (193, 202, 5), (301, 336, 2), (401, 463, 3))
 EARLIEST_CLOCK = 1_700_000_000  # A Pi without a clock battery boots far in the past.
 
+# The periods the charts offer, as (key, label, seconds). One is offered once the stored
+# history reaches back further than the period before it.
+PERIODS = tuple((key, label, seconds * 3600) for key, label, seconds in (
+    ("2h", "2 hours", 2), ("8h", "8 hours", 8), ("24h", "24 hours", 24), ("48h", "48 hours", 48),
+    ("7d", "7 days", 7 * 24), ("14d", "14 days", 14 * 24), ("30d", "30 days", 30 * 24),
+    ("3mo", "3 months", 91 * 24), ("6mo", "6 months", 183 * 24), ("1y", "1 year", 365 * 24),
+    ("2y", "2 years", 2 * 365 * 24), ("3y", "3 years", 3 * 365 * 24),
+    ("5y", "5 years", 5 * 365 * 24), ("10y", "10 years", 10 * 365 * 24)))
+CHART_POINTS = 720       # About how many values a chart gets for its period.
+
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS pisky_clock_minute (
         host VARCHAR(64) NOT NULL, t BIGINT NOT NULL, correction DOUBLE, rms DOUBLE,
@@ -85,6 +95,11 @@ def number_setting(name, default, minimum=0.0, environ=os.environ):
               % (name, value, minimum, default), flush=True)
         return default
     return number
+
+
+def spacing(seconds, finest):
+    """The time between chart values for a period, in whole steps of the stored spacing."""
+    return max(1, math.ceil(seconds / CHART_POINTS / finest)) * finest
 
 
 class Database:
@@ -568,6 +583,28 @@ class History:
             db.run("DELETE FROM pisky_event WHERE host = ? AND track = ? AND t < ?", (host, track, int(last)))
         db.commit()
 
+    def oldest(self):
+        """The time of the earliest stored value, or None when nothing is stored."""
+        def first(*tables):
+            times = [row[0][0] for row in (self.database.run(
+                "SELECT MIN(t) FROM %s WHERE host = ?" % table, (self.host,)) for table in tables)
+                     if row and row[0][0] is not None]
+            return int(min(times)) if times else None
+        recent, long = first("pisky_clock_minute", "pisky_series_recent"), first("pisky_clock_hour", "pisky_series_day")
+        # A long-term row is stamped with the start of its hour or day, so it only counts
+        # as older than the detailed rows when it is older by more than that.
+        if recent is None or (long is not None and long + 86400 <= recent):
+            return long
+        return recent
+
+    def periods(self, now):
+        """The periods to offer: each one that shows more than the period before it."""
+        oldest = self.oldest()
+        # Nothing older than the retention is kept, however the clock or the settings moved.
+        kept = max(self.days, self.long_days) * 86400
+        age = 0 if oldest is None else min(now - oldest, kept)
+        return [period for index, period in enumerate(PERIODS) if index == 0 or age > PERIODS[index - 1][2]]
+
     def series(self, table, since, step):
         rows = self.database.run(
             "SELECT t - t %% %d, AVG(correction), AVG(rms), AVG(frequency), AVG(skew) FROM %s "
@@ -620,23 +657,16 @@ class History:
     def report(self, now):
         db, host = self.database, self.host
         span = self.days * 86400
-        fine = max(60, int(span / 700) // 60 * 60)
-        coarse = max(SERIES_SECONDS, int(span / 700) // SERIES_SECONDS * SERIES_SECONDS)
-        ranges = [
-            {"key": "day", "label": "24 hours", "seconds": 86400,
-             **self.series("pisky_clock_minute", now - 86400, 60),
-             "detail": self.detail("pisky_series_recent", now, now - 86400, SERIES_SECONDS)},
-            {"key": "days", "label": "%g days" % self.days, "seconds": int(span),
-             **self.series("pisky_clock_minute", now - span, fine),
-             "detail": self.detail("pisky_series_recent", now, now - span, coarse)},
-        ]
-        if self.long_days > self.days:
-            since = now - self.long_days * 86400
-            ranges.append({"key": "long", "label": "%g days" % self.long_days, "seconds": int(self.long_days * 86400),
-                           **self.series("pisky_clock_hour", since, 86400),
-                           "detail": self.detail("pisky_series_day", now, since, 86400)})
-        if self.days <= 1:
-            del ranges[1]
+        ranges = []
+        for key, label, seconds in self.periods(now):
+            # Recent periods read the detailed rows; longer ones read the long-term averages.
+            recent = seconds <= span
+            clock, values = ("pisky_clock_minute", "pisky_series_recent") if recent else \
+                ("pisky_clock_hour", "pisky_series_day")
+            ranges.append({"key": key, "label": label, "seconds": seconds,
+                           **self.series(clock, now - seconds, spacing(seconds, 60 if recent else 3600)),
+                           "detail": self.detail(values, now, now - seconds,
+                                                 spacing(seconds, SERIES_SECONDS if recent else 86400))})
         sky, first_day = {}, int((now - span) // 86400)
         for device, az, el, total, samples, peak in db.run(
                 "SELECT device, az, el, SUM(total), SUM(samples), MAX(peak) FROM pisky_sky_day "

@@ -38,21 +38,9 @@ test('position spread is measured from the average of the fixes', () => {
   assert.strictEqual(HistoryView.spread([], 0.5), null);
 });
 
-test('the long period is hidden until it holds more than the detailed one', () => {
-  const day = 86400, now = 400 * day + 3600;
-  const report = (points, gps = {}, sources = {}) => ({generated: now, days: 7, ranges: [
-    {key: 'day'}, {key: 'days'},
-    {key: 'long', step: day, points, detail: {start: 35 * day, step: day, gps, sources}}]});
-  const keys = value => HistoryView.periods(value).map(r => r.key);
-  assert.deepStrictEqual(keys(report([])), ['day', 'days']);
-  // A day that the 7-day view still covers in part is not more data.
-  assert.deepStrictEqual(keys(report([[393 * day, 0, 0, 0, 0]])), ['day', 'days']);
-  assert.deepStrictEqual(keys(report([[392 * day, 0, 0, 0, 0]])), ['day', 'days', 'long']);
-  // Without Chrony, satellite counts alone can fill the long period.
-  const counts = Array(366).fill(null);
-  counts[365] = 9;
-  assert.deepStrictEqual(keys(report([], {gps0: {used: counts}})), ['day', 'days']);
-  counts[300] = 9;
-  assert.deepStrictEqual(keys(report([], {gps0: {used: counts}})), ['day', 'days', 'long']);
-  assert.deepStrictEqual(keys(report([], {}, {PPS: {label: 'PPS', offset: counts}})), ['day', 'days', 'long']);
+test('the period shown is the one chosen, else 24 hours, else the longest offered', () => {
+  const ranges = keys => keys.map(key => ({key}));
+  assert.strictEqual(HistoryView.chosen(ranges(['2h', '8h', '24h', '48h']), '8h').key, '8h');
+  assert.strictEqual(HistoryView.chosen(ranges(['2h', '8h', '24h', '48h']), '1y').key, '24h');
+  assert.strictEqual(HistoryView.chosen(ranges(['2h', '8h']), '24h').key, '8h');
 });

@@ -24,7 +24,7 @@ const HistoryView = (() => {
   ];
   const chartIds = [...clockCharts.map(chart => chart.id), 'sat-count', 'dop-history'];
   const plots = {};
-  let report = null, range = 'day', device = '', timer = null, hover = null, loading = false;
+  let report = null, range = '24h', device = '', timer = null, hover = null, loading = false;
   let trackLayout = null, scatterLayout = null;
 
   const finite = Number.isFinite;
@@ -508,7 +508,7 @@ const HistoryView = (() => {
   // Everything drawn on a canvas, redrawn on hover and resize.
   function draw() {
     if (!report || report.error || !report.ranges || get('history-reports').hidden) return;
-    const selected = report.ranges.find(r => r.key === range) || report.ranges[0];
+    const selected = chosen(report.ranges, range);
     drawClock(selected);
     drawSatellites(selected);
     drawSky();
@@ -516,16 +516,9 @@ const HistoryView = (() => {
     drawScatter();
   }
 
-  // The long period is offered once it holds a whole step older than the detailed one shows.
-  function periods(report) {
-    const cutoff = report.generated - report.days * 86400;
-    return report.ranges.filter(r => {
-      if (r.key !== 'long') return true;
-      if (r.points.some(p => p[0] + r.step <= cutoff)) return true;
-      const full = Math.floor((cutoff - r.detail.start) / r.detail.step);
-      return [r.detail.gps, r.detail.sources].flatMap(Object.values).flatMap(Object.values)
-        .some(values => Array.isArray(values) && values.slice(0, Math.max(full, 0)).some(v => v !== null));
-    });
+  // The period to show: the one chosen, else 24 hours, else the longest there is.
+  function chosen(ranges, key) {
+    return ranges.find(r => r.key === key) || ranges.find(r => r.key === '24h') || ranges[ranges.length - 1];
   }
 
   function render(problem) {
@@ -535,15 +528,14 @@ const HistoryView = (() => {
     get('history-controls').hidden = Boolean(message);
     status.textContent = message || '';
     if (message) return;
-    if (!report.ranges.some(r => r.key === range)) range = report.ranges[0].key;
+    const selected = chosen(report.ranges, range);
     get('history-range').replaceChildren(...report.ranges.map(r => {
       const button = make('button', r.label);
       button.type = 'button';
-      button.setAttribute('aria-pressed', String(r.key === range));
+      button.setAttribute('aria-pressed', String(r === selected));
       button.onclick = () => { range = r.key; hover = null; render(); };
       return button;
     }));
-    const selected = report.ranges.find(r => r.key === range);
     const devices = [...new Set([report.sky.devices, report.satellites, report.scatter.devices, report.tracks.devices,
       ...report.ranges.map(r => r.detail.gps)].flatMap(Object.keys))].sort(), selector = get('history-device');
     if (!devices.includes(device)) device = devices[0] || '';
@@ -566,10 +558,7 @@ const HistoryView = (() => {
       const response = await fetch('history.json', {cache:'no-store'});
       if (response.status === 404) problem = 'History is switched off, or the collector has not written it yet.';
       else if (!response.ok) throw Error();
-      else {
-        report = await response.json();
-        if (report.ranges) report.ranges = periods(report);
-      }
+      else report = await response.json();
     } catch {
       problem = 'History is unavailable.';
     } finally {
@@ -594,6 +583,6 @@ const HistoryView = (() => {
     get('history-device').onchange = event => { device = event.target.value; hover = null; render(); };
     get('coverage-scale').replaceChildren(...ramp.map(step => { const block = make('i'); block.style.background = step; return block; }));
   }
-  return {show, draw, ticks, scaleFor, color, ramp, span, spread, periods};
+  return {show, draw, ticks, scaleFor, color, ramp, span, spread, chosen};
 })();
 if (typeof module !== 'undefined') module.exports = HistoryView;

@@ -50,9 +50,9 @@ class HistoryTests(unittest.TestCase):
         self.assertTrue(self.history.flush())
         report = self.published()
         day = report["ranges"][0]
-        self.assertEqual((day["key"], day["step"]), ("day", 60))
+        self.assertEqual((day["key"], day["step"]), ("2h", 60))
         self.assertEqual(day["points"], [[START, 2e-6, 4e-6, 1.5, 0.01], [START + 60, 5e-6, 4e-6, 1.5, 0.01]])
-        self.assertEqual([r["key"] for r in report["ranges"]], ["day", "days", "long"])
+        self.assertEqual([r["key"] for r in report["ranges"]], ["2h"])
         cells = sorted(report["sky"]["devices"]["/dev/gps"])
         self.assertEqual(cells, [[1, 9, 30.0, 6, 40.0], [35, 17, 30.0, 3, 30.0]])
         self.assertEqual(report["store"], "SQLite")
@@ -77,9 +77,42 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(len(db.run("SELECT t FROM pisky_clock_hour")), 3)
         self.assertEqual(len(db.run("SELECT day FROM pisky_sky_day")), 2)
         report = self.published()
-        self.assertEqual([p[3] for p in report["ranges"][1]["points"]], [3.0, 0.0])
-        self.assertEqual([p[3] for p in report["ranges"][2]["points"]], [9.0, 3.0, 0.0])
+        # Nine days are stored, so the periods stop at the first one that covers them all.
+        self.assertEqual([r["key"] for r in report["ranges"]], ["2h", "8h", "24h", "48h", "7d", "14d"])
+        self.assertEqual([p[3] for p in report["ranges"][4]["points"]], [3.0, 0.0])
+        self.assertEqual([p[3] for p in report["ranges"][5]["points"]], [9.0, 3.0, 0.0])
         self.assertEqual(report["sky"]["devices"]["/dev/gps"], [[10, 6, 35.0, 2, 35.0]])
+
+    def test_periods_follow_the_stored_history_and_the_retention(self):
+        self.assertEqual(history.spacing(2 * 3600, 60), 60)
+        self.assertEqual(history.spacing(7 * 86400, 60), 840)
+        self.assertEqual(history.spacing(365 * 86400, 3600), 13 * 3600)
+        self.assertEqual(history.spacing(365 * 86400, 86400), 86400)
+        self.assertEqual([p[1] for p in history.PERIODS],
+                         ["2 hours", "8 hours", "24 hours", "48 hours", "7 days", "14 days", "30 days", "3 months",
+                          "6 months", "1 year", "2 years", "3 years", "5 years", "10 years"])
+        now = START + 4000 * 86400
+        self.history.database.connect()
+        keys = lambda: [key for key, _, _ in self.history.periods(now)]
+        self.assertEqual(keys(), ["2h"])
+        db = self.history.database
+        add = lambda table, age: db.run(
+            "INSERT INTO %s (host, t, samples) VALUES ('pi', ?, 1)" % table, (now - age,))
+        add("pisky_clock_minute", 3 * 3600)
+        self.assertEqual(keys(), ["2h", "8h"])
+        add("pisky_clock_minute", 3 * 86400)
+        self.assertEqual(keys(), ["2h", "8h", "24h", "48h", "7d"])
+        # A long-term row is stamped with the start of its day, which alone is not older history.
+        add("pisky_clock_hour", 3 * 86400 + 80000)
+        self.assertEqual(keys()[-1], "7d")
+        add("pisky_clock_hour", 20 * 86400)
+        self.assertEqual(keys()[-1], "30d")
+        # Nothing is offered beyond what the retention keeps: 30 days here.
+        add("pisky_clock_hour", 900 * 86400)
+        self.assertEqual(keys()[-1], "30d")
+        self.history.long_days = 3650
+        self.assertEqual(keys()[-1], "3y")
+        db.connection.rollback()
 
     def test_database_fault_keeps_samples_for_the_next_try(self):
         self.history.observe(sky((100, 30, 35)), chrony())
