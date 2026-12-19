@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import socket
 import sqlite3
+import ssl
 import threading
 import time
 from urllib.parse import unquote, urlsplit
@@ -112,11 +113,24 @@ class Database:
             name = unquote(parts.path.lstrip("/"))
             if not name:
                 raise RuntimeError("HISTORY_DATABASE needs a database name, as in mysql://user:password@host/pisky")
-            self.connection = pymysql.connect(
+            settings = dict(
                 host=parts.hostname or "localhost", port=parts.port or 3306,
                 user=unquote(parts.username or ""), password=unquote(parts.password or ""),
                 database=name, charset="utf8mb4", autocommit=False,
                 connect_timeout=5, read_timeout=20, write_timeout=20)
+            # Encrypt when the server offers it, as the mysql client does, without checking
+            # its certificate. A server set to require_secure_transport refuses anything else.
+            encrypted = ssl.create_default_context()
+            encrypted.check_hostname = False
+            encrypted.verify_mode = ssl.CERT_NONE
+            try:
+                self.connection = pymysql.connect(ssl=encrypted, **settings)
+            except pymysql.err.MySQLError as error:
+                # This server has no TLS: a newer PyMySQL says so itself (2026), and an older
+                # one asks for TLS regardless, which the server calls a bad handshake (1043).
+                if not error.args or error.args[0] not in (2026, 1043):
+                    raise
+                self.connection = pymysql.connect(**settings)
         else:
             path = Path(self.target)
             path.parent.mkdir(parents=True, exist_ok=True)
