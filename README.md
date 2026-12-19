@@ -55,6 +55,8 @@ Open **Chrony** or bookmark the dashboard URL with `#chrony` appended. Start wit
 
 The History tab shows what the clock, the satellites and the position did over time. Buttons switch between the last 24 hours, the retention period and a year of long-term averages.
 
+![History tab showing records, a timeline of the clock source and position fix over seven days, and the clock correction chart](docs/screenshots/history.png)
+
 - **Records** lists the most satellites used, the best position DOP, the strongest signal, and the longest unbroken 3D fix and synchronized clock.
 - **Fix and clock timeline** shows when the fix changed between none, 2D and 3D, and when Chrony changed its selected source or lost synchronization, with the share of time in each state. Time when the collector was not running is marked as not recorded.
 - **Clock quality** charts Chrony's clock correction, RMS offset, frequency error and skew. A gap in a line means the clock was not synchronized or the collector was not running.
@@ -63,6 +65,8 @@ The History tab shows what the clock, the satellites and the position did over t
 - **Sky coverage** maps average signal strength by direction, in cells of 10° of azimuth by 5° of elevation. Directions that stay empty after a few days are blocked by buildings, trees or the antenna's surroundings.
 - **Satellite tracks** draws each satellite's path across the sky over the last 24 hours, and a table lists when each satellite was first and last seen, its peak signal and its time in the fix.
 - **Position scatter** shows how far fixes fall from their average, with the distances that contain half and 95% of them. It is meant for a fixed antenna and starts again if the antenna moves more than 200 m.
+
+![Sky coverage by direction, satellite tracks over 24 hours and the scatter of position fixes around their average](docs/screenshots/history-sky.png)
 
 The collector samples every five seconds, averages the samples and writes them once a minute, so an SD card sees one small write a minute. See [History settings](#history-settings) for retention and the database.
 
