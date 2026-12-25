@@ -178,6 +178,23 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(chart["2001:db8::5"]["label"], "clock.example")
         self.assertEqual(chart["PPS"]["label"], "PPS")
 
+    def test_dual_stack_alias_uses_only_addresses_represented_in_range(self):
+        hosts = Path(self.folder.name) / "hosts"
+        hosts.write_text("192.0.2.5 tick.example tick\n2001:db8::5 tick.example tick\n")
+        names = history.source_names({}, hosts)
+        db = self.history.database
+        db.connect()
+        def add(key):
+            db.run("INSERT INTO pisky_series_recent (host, subject, name, t, value, samples) "
+                   "VALUES (?, ?, ?, ?, ?, ?)", ("pi", "source " + key, "reach", START, 1.0, 1))
+        def keys():
+            return set(self.history.detail("pisky_series_recent", START + 60, START, 60, names)["sources"])
+        add("192.0.2.5")
+        add("tick")
+        self.assertEqual(keys(), {"192.0.2.5"})
+        add("2001:db8::5")
+        self.assertEqual(keys(), {"192.0.2.5", "tick", "2001:db8::5"})
+
     def test_database_fault_keeps_samples_for_the_next_try(self):
         self.history.observe(sky((100, 30, 35)), chrony())
         self.clock.now = START + 70
