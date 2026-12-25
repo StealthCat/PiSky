@@ -253,8 +253,7 @@ def source_names(observed, hosts_path="/etc/hosts"):
         if name != key and name != address:
             labels[address] = name
             aliases.setdefault(normalize(name), set()).add(address)
-    return labels, {name: next(iter(addresses)) for name, addresses in aliases.items()
-                    if len(addresses) == 1 and name not in literal}
+    return labels, {name: addresses for name, addresses in aliases.items() if name not in literal}
 
 
 def trim(mapping, limit):
@@ -708,9 +707,9 @@ class History:
                 try:
                     key = str(ipaddress.ip_address(key))
                 except ValueError:
-                    address = aliases.get(key.rstrip(".").casefold())
-                    if address in seen_addresses:
-                        key = address
+                    candidates = aliases.get(key.rstrip(".").casefold(), set()) & seen_addresses
+                    if len(candidates) == 1:
+                        key = next(iter(candidates))
                 entry = source_totals.setdefault((key, name, index), [0.0, 0])
                 entry[0] += float(total)
                 entry[1] += int(samples)
