@@ -3,6 +3,7 @@
 The collector hands over samples in memory. A separate thread writes them once
 a minute, so a slow disk or database never delays the live gpsd reports.
 """
+import ipaddress
 import json
 import math
 import os
@@ -220,6 +221,39 @@ def identify(satellite):
     if isinstance(prn, int):
         return "P:%d" % prn, next((system for low, high, system in PRN_RANGES if low <= prn <= high), -1)
     return None, -1
+
+
+def source_names(observed, hosts_path="/etc/hosts"):
+    """Map source keys to display names without doing DNS on the reporting thread."""
+    labels, aliases, literal = {}, {}, set()
+    normalize = lambda name: name.rstrip(".").casefold()
+    try:
+        with open(hosts_path, encoding="utf-8", errors="replace") as hosts:
+            for line in hosts:
+                fields = line.partition("#")[0].split()
+                if len(fields) < 2:
+                    continue
+                try:
+                    address = str(ipaddress.ip_address(fields[0]))
+                except ValueError:
+                    continue
+                labels.setdefault(address, fields[1])
+                for name in fields[1:]:
+                    aliases.setdefault(normalize(name), set()).add(address)
+    except OSError:
+        pass  # Hosts files are optional; live collector labels still work.
+    for subject, name in observed.items():
+        key = subject[7:]
+        try:
+            address = str(ipaddress.ip_address(key))
+        except ValueError:
+            # An observed named-only source (e.g. a local refclock) is its own identity.
+            literal.add(normalize(key))
+            continue
+        if name != key and name != address:
+            labels[address] = name
+            aliases.setdefault(normalize(name), set()).add(address)
+    return labels, {name: addresses for name, addresses in aliases.items() if name not in literal}
 
 
 def trim(mapping, limit):
@@ -640,25 +674,51 @@ class History:
         tidy = lambda value: None if value is None else float("%.5g" % value)
         return {"step": step, "points": [[int(t), *map(tidy, values)] for t, *values in rows]}
 
-    def detail(self, table, now, since, step):
+    def detail(self, table, now, since, step, names=None):
         """Satellite counts, DOP and per-source values on one shared time axis."""
         start = math.ceil(since / step) * step
         count = max(0, math.ceil((int(now) - start) / step))
         gps, sources = {}, {}
-        for subject, name, t, value in self.database.run(
-                "SELECT subject, name, t - t %% %d, SUM(value * samples) / SUM(samples) FROM %s "
+        # Older collectors sometimes stored a hostname as the key and sometimes the
+        # numeric address. Use only unambiguous current address/name pairs to join
+        # those legacy series at report time; leave the underlying samples untouched.
+        labels, aliases = names if names is not None else source_names(self.labels.copy())
+        source_totals = {}
+        rows = self.database.run(
+                "SELECT subject, name, t - t %% %d, SUM(value * samples), SUM(samples) FROM %s "
                 "WHERE host = ? AND t >= ? AND t < ? GROUP BY subject, name, t - t %% %d" % (step, table, step),
-                (self.host, start, int(now))):
+                (self.host, start, int(now)))
+        # A hosts-file alias alone isn't evidence a historical name belonged to a
+        # network peer. Require its address to appear in the same report as well.
+        seen_addresses = set()
+        for subject in {row[0][7:] for row in rows if row[0].startswith("source ")}:
+            try:
+                seen_addresses.add(str(ipaddress.ip_address(subject)))
+            except ValueError:
+                pass
+        for subject, name, t, total, samples in rows:
             index = (int(t) - start) // step
-            if value is None or not 0 <= index < count:
+            if total is None or not samples or not 0 <= index < count:
                 continue
             if subject.startswith("source "):
                 if not self.chrony:
                     continue
-                group = sources.setdefault(subject[7:], {"label": self.labels.get(subject, subject[7:])})
+                key = subject[7:]
+                try:
+                    key = str(ipaddress.ip_address(key))
+                except ValueError:
+                    candidates = aliases.get(key.rstrip(".").casefold(), set()) & seen_addresses
+                    if len(candidates) == 1:
+                        key = next(iter(candidates))
+                entry = source_totals.setdefault((key, name, index), [0.0, 0])
+                entry[0] += float(total)
+                entry[1] += int(samples)
             else:
                 group = gps.setdefault(subject, {})
-            group.setdefault(name, [None] * count)[index] = float("%.4g" % float(value))
+                group.setdefault(name, [None] * count)[index] = float("%.4g" % (float(total) / int(samples)))
+        for (key, name, index), (total, samples) in source_totals.items():
+            group = sources.setdefault(key, {"label": labels.get(key, key)})
+            group.setdefault(name, [None] * count)[index] = float("%.4g" % (total / samples))
         return {"start": start, "step": step, "gps": gps, "sources": sources}
 
     def timeline(self, now, since, records):
@@ -716,6 +776,7 @@ class History:
         db, host = self.database, self.host
         span = self.days * 86400
         ranges = []
+        names = source_names(self.labels.copy()) if self.chrony else ({}, {})
         for key, label, seconds in self.periods(now):
             # Recent periods read the detailed rows; longer ones read the long-term averages.
             recent = seconds <= span
@@ -725,7 +786,7 @@ class History:
             ranges.append({"key": key, "label": label, "seconds": seconds,
                            **self.series(clock, now, int(now) - seconds, spacing(seconds, 60 if recent else 3600)),
                            "detail": self.detail(values, now, int(now) - seconds,
-                                                 spacing(seconds, resolution if recent else 86400))})
+                                                 spacing(seconds, resolution if recent else 86400), names)})
         sky, first_day = {}, int((now - span) // 86400)
         for device, az, el, total, samples, peak in db.run(
                 "SELECT device, az, el, SUM(total), SUM(samples), MAX(peak) FROM pisky_sky_day "

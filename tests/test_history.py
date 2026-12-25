@@ -140,6 +140,61 @@ class HistoryTests(unittest.TestCase):
         db = self.history.database
         self.assertEqual(db.run("SELECT MAX(t) FROM pisky_clock_minute")[0][0], START + 360)
 
+    def test_legacy_source_aliases_merge_without_losing_samples(self):
+        db = self.history.database
+        db.connect()
+        for subject, value, samples in (("source 192.0.2.5", 1e-6, 2),
+                                        ("source tick.example", 4e-6, 1),
+                                        ("source PPS", 1e-9, 1),
+                                        ("source 192.0.2.6", 2e-6, 1)):
+            db.run("INSERT INTO pisky_series_recent (host, subject, name, t, value, samples) "
+                   "VALUES (?, ?, ?, ?, ?, ?)", ("pi", subject, "offset", START, value, samples))
+        self.history.labels = {"source 192.0.2.5": "tick.example", "source 192.0.2.6": "tock.example"}
+        result = self.history.detail("pisky_series_recent", START + 60, START, 60)["sources"]
+        self.assertEqual(set(result), {"192.0.2.5", "192.0.2.6", "PPS"})
+        self.assertEqual(result["192.0.2.5"]["label"], "tick.example")
+        self.assertEqual(result["192.0.2.5"]["offset"], [2e-6])
+        self.assertEqual(db.run("SELECT COUNT(*) FROM pisky_series_recent")[0][0], 4)
+        self.history.labels["source 192.0.2.6"] = "tick.example"
+        result = self.history.detail("pisky_series_recent", START + 60, START, 60)["sources"]
+        self.assertIn("tick.example", result)  # A shared reverse name is ambiguous.
+        self.assertEqual(result["192.0.2.5"]["offset"], [1e-6])
+
+    def test_published_history_labels_inactive_ipv6_and_preserves_named_refclock(self):
+        db = self.history.database
+        db.connect()
+        for subject in ("2001:0db8:0:0:0:0:0:5", "clock", "PPS"):
+            db.run("INSERT INTO pisky_series_recent (host, subject, name, t, value, samples) "
+                   "VALUES (?, ?, ?, ?, ?, ?)", ("pi", "source " + subject, "reach", START, 1.0, 1))
+        hosts = Path(self.folder.name) / "hosts"
+        hosts.write_text("2001:db8::5 clock.example clock PPS # also a real refclock\n")
+        self.history.labels["source PPS"] = "PPS"
+        resolver = history.source_names
+        with patch.object(history, "source_names", side_effect=lambda labels: resolver(labels, hosts)):
+            self.clock.now = START + 65
+            self.assertTrue(self.history.flush())
+        chart = self.published()["ranges"][0]["detail"]["sources"]
+        self.assertEqual(set(chart), {"2001:db8::5", "PPS"})
+        self.assertEqual(chart["2001:db8::5"]["label"], "clock.example")
+        self.assertEqual(chart["PPS"]["label"], "PPS")
+
+    def test_dual_stack_alias_uses_only_addresses_represented_in_range(self):
+        hosts = Path(self.folder.name) / "hosts"
+        hosts.write_text("192.0.2.5 tick.example tick\n2001:db8::5 tick.example tick\n")
+        names = history.source_names({}, hosts)
+        db = self.history.database
+        db.connect()
+        def add(key):
+            db.run("INSERT INTO pisky_series_recent (host, subject, name, t, value, samples) "
+                   "VALUES (?, ?, ?, ?, ?, ?)", ("pi", "source " + key, "reach", START, 1.0, 1))
+        def keys():
+            return set(self.history.detail("pisky_series_recent", START + 60, START, 60, names)["sources"])
+        add("192.0.2.5")
+        add("tick")
+        self.assertEqual(keys(), {"192.0.2.5"})
+        add("2001:db8::5")
+        self.assertEqual(keys(), {"192.0.2.5", "tick", "2001:db8::5"})
+
     def test_database_fault_keeps_samples_for_the_next_try(self):
         self.history.observe(sky((100, 30, 35)), chrony())
         self.clock.now = START + 70
