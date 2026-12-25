@@ -246,6 +246,24 @@ class HistoryTests(unittest.TestCase):
                              {"source 192.0.2.5", "source 192.0.2.6"})
             self.assertEqual(len(db.run("SELECT subject, label FROM pisky_source_name WHERE host = 'pi'")), 3)
 
+    def test_migration_seeds_only_known_numeric_history_for_this_collector(self):
+        hosts = Path(self.folder.name) / "hosts"
+        hosts.write_text("192.0.2.5 clock.example clock\n")
+        db = self.history.database
+        db.connect()
+        for host, subject in (("pi", "192.0.2.5"), ("pi", "192.0.2.99"), ("other", "192.0.2.5")):
+            db.run("INSERT INTO pisky_series_recent (host, subject, name, t, value, samples) "
+                   "VALUES (?, ?, ?, ?, ?, ?)", (host, "source " + subject, "reach", START, 1.0, 1))
+        resolver = history.host_names
+        with patch.object(history, "host_names", side_effect=lambda path="/etc/hosts": resolver(hosts)):
+            self.clock.now = START + 65
+            self.assertTrue(self.history.flush())
+            self.assertEqual(db.run("SELECT host, subject, label FROM pisky_source_name"),
+                             [("pi", "source 192.0.2.5", "clock.example")])
+            hosts.write_text("")
+            keys = self.history.detail("pisky_series_recent", START + 60, START, 60)["sources"]
+            self.assertEqual(set(keys), {"network:clock.example", "192.0.2.99"})
+
     def test_database_fault_keeps_samples_for_the_next_try(self):
         self.history.observe(sky((100, 30, 35)), chrony())
         self.clock.now = START + 70
