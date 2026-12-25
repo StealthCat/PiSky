@@ -151,14 +151,14 @@ class HistoryTests(unittest.TestCase):
                    "VALUES (?, ?, ?, ?, ?, ?)", ("pi", subject, "offset", START, value, samples))
         self.history.labels = {"source 192.0.2.5": "tick.example", "source 192.0.2.6": "tock.example"}
         result = self.history.detail("pisky_series_recent", START + 60, START, 60)["sources"]
-        self.assertEqual(set(result), {"192.0.2.5", "192.0.2.6", "PPS"})
-        self.assertEqual(result["192.0.2.5"]["label"], "tick.example")
-        self.assertEqual(result["192.0.2.5"]["offset"], [2e-6])
+        self.assertEqual(set(result), {"network:tick.example", "network:tock.example", "PPS"})
+        self.assertEqual(result["network:tick.example"]["label"], "tick.example")
+        self.assertEqual(result["network:tick.example"]["offset"], [2e-6])
         self.assertEqual(db.run("SELECT COUNT(*) FROM pisky_series_recent")[0][0], 4)
         self.history.labels["source 192.0.2.6"] = "tick.example"
         result = self.history.detail("pisky_series_recent", START + 60, START, 60)["sources"]
-        self.assertIn("tick.example", result)  # A shared reverse name is ambiguous.
-        self.assertEqual(result["192.0.2.5"]["offset"], [1e-6])
+        self.assertEqual(set(result), {"network:tick.example", "PPS"})
+        self.assertEqual(result["network:tick.example"]["offset"], [2e-6])
 
     def test_published_history_labels_inactive_ipv6_and_preserves_named_refclock(self):
         db = self.history.database
@@ -170,30 +170,99 @@ class HistoryTests(unittest.TestCase):
         hosts.write_text("2001:db8::5 clock.example clock PPS # also a real refclock\n")
         self.history.labels["source PPS"] = "PPS"
         resolver = history.source_names
-        with patch.object(history, "source_names", side_effect=lambda labels: resolver(labels, hosts)):
+        with patch.object(history, "source_names", side_effect=lambda labels, **kw: resolver(labels, hosts, **kw)):
             self.clock.now = START + 65
             self.assertTrue(self.history.flush())
         chart = self.published()["ranges"][0]["detail"]["sources"]
-        self.assertEqual(set(chart), {"2001:db8::5", "PPS"})
-        self.assertEqual(chart["2001:db8::5"]["label"], "clock.example")
+        self.assertEqual(set(chart), {"network:clock.example", "PPS"})
+        self.assertEqual(chart["network:clock.example"]["label"], "clock.example")
         self.assertEqual(chart["PPS"]["label"], "PPS")
 
-    def test_dual_stack_alias_uses_only_addresses_represented_in_range(self):
+    def test_dual_stack_alias_coalesces_in_published_history(self):
         hosts = Path(self.folder.name) / "hosts"
-        hosts.write_text("192.0.2.5 tick.example tick\n2001:db8::5 tick.example tick\n")
-        names = history.source_names({}, hosts)
+        hosts.write_text("192.0.2.5 clock.example clock\n2001:db8::5 clock.example clock\n")
         db = self.history.database
         db.connect()
-        def add(key):
+        for key, reach, samples in (("192.0.2.5", 1.0, 4), ("2001:db8::5", 0.0, 2), ("CLOCK", 0.5, 2)):
             db.run("INSERT INTO pisky_series_recent (host, subject, name, t, value, samples) "
-                   "VALUES (?, ?, ?, ?, ?, ?)", ("pi", "source " + key, "reach", START, 1.0, 1))
-        def keys():
-            return set(self.history.detail("pisky_series_recent", START + 60, START, 60, names)["sources"])
-        add("192.0.2.5")
-        add("tick")
-        self.assertEqual(keys(), {"192.0.2.5"})
-        add("2001:db8::5")
-        self.assertEqual(keys(), {"192.0.2.5", "tick", "2001:db8::5"})
+                   "VALUES (?, ?, ?, ?, ?, ?)", ("pi", "source " + key, "reach", START, reach, samples))
+        before = db.run("SELECT subject, value, samples FROM pisky_series_recent ORDER BY subject")
+        resolver = history.source_names
+        with patch.object(history, "source_names", side_effect=lambda labels, **kw: resolver(labels, hosts, **kw)):
+            self.clock.now = START + 65
+            self.assertTrue(self.history.flush())
+        chart = self.published()["ranges"][0]["detail"]
+        sources = chart["sources"]
+        self.assertEqual(set(sources), {"network:clock.example"})
+        self.assertEqual(sources["network:clock.example"]["label"], "clock.example")
+        reach = [value for value in sources["network:clock.example"]["reach"] if value is not None]
+        self.assertEqual(reach, [0.625])
+        self.assertEqual(db.run("SELECT subject, value, samples FROM pisky_series_recent ORDER BY subject"), before)
+        # Long-range reports use daily rows with the same weighted aggregation.
+        # flush() also writes the daily rollup, including all original keys.
+        daily = self.history.detail("pisky_series_day", START + 86400, START, 86400,
+                                    resolver({}, hosts))["sources"]
+        self.assertEqual(set(daily), {"network:clock.example"})
+        self.assertEqual(daily["network:clock.example"]["reach"], [0.625])
+        # A historical hostname on its own can still be identified through /etc/hosts.
+        db.run("DELETE FROM pisky_series_day WHERE subject != ?", ("source CLOCK",))
+        daily = self.history.detail("pisky_series_day", START + 86400, START, 86400,
+                                    resolver({}, hosts))["sources"]
+        self.assertEqual(set(daily), {"network:clock.example"})
+        self.assertEqual(daily["network:clock.example"]["reach"], [0.5])
+
+    def test_source_identity_persists_across_restart_ip_change_and_reuse(self):
+        hosts = Path(self.folder.name) / "hosts"
+        hosts.write_text("192.0.2.5 clock.example clock\n")
+        resolver = history.host_names
+        def source(address, name, reach):
+            return {**chrony(), "sources": [{"address": address, "name": name, "mode": "^",
+                                             "state": "+", "reach": reach}]}
+        with patch.object(history, "host_names", side_effect=lambda path="/etc/hosts": resolver(hosts)):
+            self.history.observe({}, source("192.0.2.5", "clock", 0o377))
+            self.clock.now = START + 65
+            self.assertTrue(self.history.flush())
+            self.history.database.close()
+            hosts.write_text("192.0.2.6 clock.example clock\n")
+            later = history.History(self.history.database.target, self.folder.name,
+                                    days=7, long_days=30, host="pi", clock=self.clock)
+            self.addCleanup(later.database.close)
+            later.observe({}, source("192.0.2.6", "CLOCK", 0o377))
+            self.clock.now = START + 125
+            self.assertTrue(later.flush())
+            chart = self.published()["ranges"][0]["detail"]["sources"]
+            self.assertEqual(set(chart), {"network:clock"})
+            self.assertEqual([v for v in chart["network:clock"]["reach"] if v is not None], [1.0, 1.0])
+            # A known reused address is deliberately not merged with either peer.
+            hosts.write_text("192.0.2.6 clock.example clock\n192.0.2.5 other.example other\n")
+            later.observe({}, source("192.0.2.5", "other", 0))
+            self.clock.now = START + 185
+            self.assertTrue(later.flush())
+            chart = self.published()["ranges"][0]["detail"]["sources"]
+            self.assertEqual(set(chart), {"network:clock", "192.0.2.5"})
+            self.assertEqual([v for v in chart["192.0.2.5"]["reach"] if v is not None], [1.0, 0.0])
+            db = later.database
+            self.assertEqual({row[0] for row in db.run("SELECT subject FROM pisky_series_recent WHERE name = 'reach'")},
+                             {"source 192.0.2.5", "source 192.0.2.6"})
+            self.assertEqual(len(db.run("SELECT subject, label FROM pisky_source_name WHERE host = 'pi'")), 3)
+
+    def test_migration_seeds_only_known_numeric_history_for_this_collector(self):
+        hosts = Path(self.folder.name) / "hosts"
+        hosts.write_text("192.0.2.5 clock.example clock\n")
+        db = self.history.database
+        db.connect()
+        for host, subject in (("pi", "192.0.2.5"), ("pi", "192.0.2.99"), ("other", "192.0.2.5")):
+            db.run("INSERT INTO pisky_series_recent (host, subject, name, t, value, samples) "
+                   "VALUES (?, ?, ?, ?, ?, ?)", (host, "source " + subject, "reach", START, 1.0, 1))
+        resolver = history.host_names
+        with patch.object(history, "host_names", side_effect=lambda path="/etc/hosts": resolver(hosts)):
+            self.clock.now = START + 65
+            self.assertTrue(self.history.flush())
+            self.assertEqual(db.run("SELECT host, subject, label FROM pisky_source_name"),
+                             [("pi", "source 192.0.2.5", "clock.example")])
+            hosts.write_text("")
+            keys = self.history.detail("pisky_series_recent", START + 60, START, 60)["sources"]
+            self.assertEqual(set(keys), {"network:clock.example", "192.0.2.99"})
 
     def test_database_fault_keeps_samples_for_the_next_try(self):
         self.history.observe(sky((100, 30, 35)), chrony())

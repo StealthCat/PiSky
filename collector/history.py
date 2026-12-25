@@ -61,6 +61,9 @@ SCHEMA = (
         host VARCHAR(64) NOT NULL, subject VARCHAR(120) NOT NULL, name VARCHAR(40) NOT NULL,
         t BIGINT NOT NULL, value DOUBLE NOT NULL, samples INTEGER NOT NULL,
         PRIMARY KEY (host, subject, name, t))""",
+    """CREATE TABLE IF NOT EXISTS pisky_source_name (
+        host VARCHAR(64) NOT NULL, subject VARCHAR(120) NOT NULL, label VARCHAR(255) NOT NULL,
+        PRIMARY KEY (host, subject, label))""",
     """CREATE TABLE IF NOT EXISTS pisky_event (
         host VARCHAR(64) NOT NULL, track VARCHAR(130) NOT NULL, t BIGINT NOT NULL,
         value VARCHAR(120) NOT NULL, PRIMARY KEY (host, track, t))""",
@@ -223,10 +226,9 @@ def identify(satellite):
     return None, -1
 
 
-def source_names(observed, hosts_path="/etc/hosts"):
-    """Map source keys to display names without doing DNS on the reporting thread."""
-    labels, aliases, literal = {}, {}, set()
-    normalize = lambda name: name.rstrip(".").casefold()
+def host_names(hosts_path="/etc/hosts"):
+    """Canonical and alternate local names, indexed by numeric address."""
+    labels, aliases = {}, {}
     try:
         with open(hosts_path, encoding="utf-8", errors="replace") as hosts:
             for line in hosts:
@@ -238,22 +240,85 @@ def source_names(observed, hosts_path="/etc/hosts"):
                 except ValueError:
                     continue
                 labels.setdefault(address, fields[1])
-                for name in fields[1:]:
-                    aliases.setdefault(normalize(name), set()).add(address)
+                aliases.setdefault(address, set()).update(fields[1:])
     except OSError:
-        pass  # Hosts files are optional; live collector labels still work.
-    for subject, name in observed.items():
+        pass
+    return labels, aliases
+
+
+def source_names(observed, hosts_path="/etc/hosts", historical=()):
+    """Coalesce known network identities without DNS on the reporting thread."""
+    labels, local = host_names(hosts_path)
+    aliases, literal, remembered, live_names = {}, set(), {}, {}
+    normalize = lambda name: name.rstrip(".").casefold()
+    for subject, name in (*historical, *observed.items()):
         key = subject[7:]
         try:
             address = str(ipaddress.ip_address(key))
         except ValueError:
-            # An observed named-only source (e.g. a local refclock) is its own identity.
+            # Observed named-only sources (e.g. refclocks) remain separate.
             literal.add(normalize(key))
             continue
-        if name != key and name != address:
-            labels[address] = name
+        try:
+            ipaddress.ip_address(name)
+        except ValueError:
+            remembered.setdefault(address, set()).add(name)
+    for subject, name in observed.items():
+        try:
+            address = str(ipaddress.ip_address(subject[7:]))
+        except ValueError:
+            continue
+        if name in remembered.get(address, set()):
+            live_names[address] = name
+    for address in set(labels) | set(remembered):
+        names = remembered.get(address, set())
+        current = local.get(address, set())
+        known = {normalize(name) for name in names}
+        local_names = {normalize(name) for name in current}
+        # Short-name and FQDN forms of a single name count as the same identity,
+        # unless several different FQDNs claim that short name.
+        def compatible(forms):
+            full = {name for name in forms if "." in name}
+            return len(full) == 1 and forms <= full | {next(iter(full)).split(".", 1)[0]}
+        # An IP that has been reassigned to an unrelated name cannot reliably
+        # be split after the fact, especially in daily rollups. Leave its raw
+        # samples separate instead of joining otherwise unrelated peers.
+        if ((len(known) > 1 and not known <= local_names and not compatible(known)) or
+                (known and local_names and not known & local_names and not compatible(known | local_names))):
+            labels.pop(address, None)
+            continue
+        labels[address] = live_names.get(address) or labels.get(address) or min(names, key=lambda s: (normalize(s), s))
+        for name in current | names:
             aliases.setdefault(normalize(name), set()).add(address)
-    return labels, {name: addresses for name, addresses in aliases.items() if name not in literal}
+    # Treat all addresses with a shared known hostname or alias as one logical
+    # network source. Prefer the current collector's label over a hosts-file label.
+    # Preserve the historical keys in storage; only the reports are coalesced.
+    peers = {}
+    for addresses in aliases.values():
+        for address in addresses:
+            peers.setdefault(address, set()).update(addresses)
+    groups, canonical = {}, {}
+    remaining = set(labels)
+    while remaining:
+        address = min(remaining)
+        component, pending = set(), {address}
+        while pending:
+            member = pending.pop()
+            if member in component:
+                continue
+            component.add(member)
+            pending.update(peers.get(member, set()) - component)
+        remaining.difference_update(component)
+        live = [live_names[member] for member in component if member in live_names]
+        name = min(live or [labels[member] for member in component], key=lambda s: (normalize(s), s))
+        key = "network:" + normalize(name)
+        groups[key] = name
+        for member in component:
+            canonical[member] = key
+    for alias, addresses in aliases.items():
+        if alias not in literal:
+            canonical[alias] = canonical[next(iter(addresses))]
+    return groups, canonical
 
 
 def trim(mapping, limit):
@@ -270,6 +335,7 @@ class Pending:
         self.cells = {}       # (device, day, az, el) -> [total, samples, peak]
         self.series = {}      # (subject, name, bucket start) -> [sum, samples]
         self.events = []      # (track, time, value) whenever a fix or the clock source changes
+        self.identities = set()  # durable (raw subject, resolved label) observations
         self.satellites = {}  # (device, sat) -> [gnss, first, last, peak, used seconds, seen seconds]
         self.tracks = {}      # (device, sat, bucket start) -> (az, el, used)
         self.scatter = {}     # (device, day, x, y) -> fixes
@@ -293,6 +359,7 @@ class Pending:
         for key, entry in other.series.items():
             self.series.setdefault(key, entry)
         self.events[:0] = other.events
+        self.identities.update(other.identities)
         for key, (gnss, first, last, peak, used, seen) in other.satellites.items():
             mine = self.satellites.setdefault(key, [gnss, first, last, 0.0, 0.0, 0.0])
             mine[1], mine[2], mine[3] = min(mine[1], first), max(mine[2], last), max(mine[3], peak)
@@ -384,6 +451,12 @@ class History:
             subject = "source " + str(source.get("address") or name)[:100]
             self.labels[subject] = name
             trim(self.labels, 64)
+            if name != subject[7:] or source.get("mode") == "#" or not source.get("address"):
+                # Numeric-only network samples do not establish a hostname.
+                try:
+                    ipaddress.ip_address(name)
+                except ValueError:
+                    self.pending.identities.add((subject, name[:255]))
             if isinstance(source.get("reach"), int):
                 self.add(subject, "reach", now, bin(source["reach"] & 255).count("1") / 8)
             for field, key in (("offset", "adjusted"), ("error", "error")):
@@ -529,6 +602,27 @@ class History:
         db, host = self.database, self.host
         db.connect()
         now = int(self.clock())
+        if self.chrony:
+            identities = set(batch.identities)
+            if not self.resumed:
+                # Seed only previously unassociated numeric series from the current
+                # local hosts file, so old names survive subsequent address changes.
+                labels, _ = host_names()
+                known = {subject for subject, in db.run(
+                    "SELECT DISTINCT subject FROM pisky_source_name WHERE host = ?", (host,))}
+                known.update(subject for subject, _ in identities)
+                for table in ("pisky_series_recent", "pisky_series_day"):
+                    for subject, in db.run("SELECT DISTINCT subject FROM " + table +
+                                           " WHERE host = ? AND subject LIKE 'source %'", (host,)):
+                        try:
+                            address = str(ipaddress.ip_address(subject[7:]))
+                        except ValueError:
+                            continue
+                        if subject not in known and address in labels:
+                            identities.add((subject, labels[address][:255]))
+            if identities:
+                db.run("REPLACE INTO pisky_source_name (host, subject, label) VALUES (?, ?, ?)",
+                       [(host, subject, label) for subject, label in sorted(identities)], many=True)
         if not self.resumed:
             # If the collector was away, close every timeline track at the last write before it stopped.
             beat = db.run("SELECT t FROM pisky_mark WHERE host = ? AND name = ?", (host, "heartbeat"))
@@ -679,23 +773,15 @@ class History:
         start = math.ceil(since / step) * step
         count = max(0, math.ceil((int(now) - start) / step))
         gps, sources = {}, {}
-        # Older collectors sometimes stored a hostname as the key and sometimes the
-        # numeric address. Use only unambiguous current address/name pairs to join
-        # those legacy series at report time; leave the underlying samples untouched.
-        labels, aliases = names if names is not None else source_names(self.labels.copy())
+        # Old histories include numeric addresses, hostnames and both address families
+        # for a single peer. Merge those logical sources when publishing, retaining
+        # the original address/name keys and sample counts in storage.
+        labels, canonical = names if names is not None else self.identity_names()
         source_totals = {}
         rows = self.database.run(
                 "SELECT subject, name, t - t %% %d, SUM(value * samples), SUM(samples) FROM %s "
                 "WHERE host = ? AND t >= ? AND t < ? GROUP BY subject, name, t - t %% %d" % (step, table, step),
                 (self.host, start, int(now)))
-        # A hosts-file alias alone isn't evidence a historical name belonged to a
-        # network peer. Require its address to appear in the same report as well.
-        seen_addresses = set()
-        for subject in {row[0][7:] for row in rows if row[0].startswith("source ")}:
-            try:
-                seen_addresses.add(str(ipaddress.ip_address(subject)))
-            except ValueError:
-                pass
         for subject, name, t, total, samples in rows:
             index = (int(t) - start) // step
             if total is None or not samples or not 0 <= index < count:
@@ -707,9 +793,9 @@ class History:
                 try:
                     key = str(ipaddress.ip_address(key))
                 except ValueError:
-                    candidates = aliases.get(key.rstrip(".").casefold(), set()) & seen_addresses
-                    if len(candidates) == 1:
-                        key = next(iter(candidates))
+                    key = canonical.get(key.rstrip(".").casefold(), key)
+                else:
+                    key = canonical.get(key, key)
                 entry = source_totals.setdefault((key, name, index), [0.0, 0])
                 entry[0] += float(total)
                 entry[1] += int(samples)
@@ -772,11 +858,15 @@ class History:
                                   "VALUES (?, ?, ?, ?, ?)", (self.host, "record:" + key, *records[key]))
         return result
 
+    def identity_names(self):
+        historical = self.database.run("SELECT subject, label FROM pisky_source_name WHERE host = ?", (self.host,))
+        return source_names(self.labels.copy(), historical=historical)
+
     def report(self, now):
         db, host = self.database, self.host
         span = self.days * 86400
         ranges = []
-        names = source_names(self.labels.copy()) if self.chrony else ({}, {})
+        names = self.identity_names() if self.chrony else ({}, {})
         for key, label, seconds in self.periods(now):
             # Recent periods read the detailed rows; longer ones read the long-term averages.
             recent = seconds <= span
