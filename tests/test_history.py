@@ -199,9 +199,7 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(reach, [0.625])
         self.assertEqual(db.run("SELECT subject, value, samples FROM pisky_series_recent ORDER BY subject"), before)
         # Long-range reports use daily rows with the same weighted aggregation.
-        for subject, value, samples in before:
-            db.run("INSERT INTO pisky_series_day (host, subject, name, t, value, samples) "
-                   "VALUES (?, ?, ?, ?, ?, ?)", ("pi", subject, "reach", START, value, samples))
+        # flush() also writes the daily rollup, including all original keys.
         daily = self.history.detail("pisky_series_day", START + 86400, START, 86400,
                                     resolver({}, hosts))["sources"]
         self.assertEqual(set(daily), {"network:clock.example"})
