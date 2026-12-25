@@ -160,6 +160,24 @@ class HistoryTests(unittest.TestCase):
         self.assertIn("tick.example", result)  # A shared reverse name is ambiguous.
         self.assertEqual(result["192.0.2.5"]["offset"], [1e-6])
 
+    def test_published_history_labels_inactive_ipv6_and_preserves_named_refclock(self):
+        db = self.history.database
+        db.connect()
+        for subject in ("2001:0db8:0:0:0:0:0:5", "clock", "PPS"):
+            db.run("INSERT INTO pisky_series_recent (host, subject, name, t, value, samples) "
+                   "VALUES (?, ?, ?, ?, ?, ?)", ("pi", "source " + subject, "reach", START, 1.0, 1))
+        hosts = Path(self.folder.name) / "hosts"
+        hosts.write_text("2001:db8::5 clock.example clock PPS # also a real refclock\n")
+        self.history.labels["source PPS"] = "PPS"
+        resolver = history.source_names
+        with patch.object(history, "source_names", side_effect=lambda labels: resolver(labels, hosts)):
+            self.clock.now = START + 65
+            self.assertTrue(self.history.flush())
+        chart = self.published()["ranges"][0]["detail"]["sources"]
+        self.assertEqual(set(chart), {"2001:db8::5", "PPS"})
+        self.assertEqual(chart["2001:db8::5"]["label"], "clock.example")
+        self.assertEqual(chart["PPS"]["label"], "PPS")
+
     def test_database_fault_keeps_samples_for_the_next_try(self):
         self.history.observe(sky((100, 30, 35)), chrony())
         self.clock.now = START + 70
