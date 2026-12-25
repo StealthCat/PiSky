@@ -18,12 +18,17 @@ class TimingTests(unittest.TestCase):
         first, second = Future(), Future()
         with patch.dict(timing._lookups, clear=True), patch.object(
                 timing._resolver, "submit", side_effect=[first, second]) as submit:
-            self.assertEqual(timing.named_sources(sources, 10), sources)
+            initial = timing.named_sources(sources, 10)
+            self.assertEqual([s["name"] for s in initial], [s["name"] for s in sources])
+            self.assertEqual([s.get("address") for s in initial],
+                             ["192.0.2.5", "2001:db8::1", None, None])
             first.set_result("tick.example")
             second.set_result("tock.example")
             resolved = timing.named_sources(sources, 11)
             self.assertEqual([s["name"] for s in resolved],
                              ["tick.example", "tock.example", "PPS", "already.named"])
+            self.assertEqual([s.get("address") for s in resolved],
+                             ["192.0.2.5", "2001:db8::1", None, None])
             self.assertEqual(timing.named_sources(sources, 300), resolved)
             self.assertEqual(submit.call_count, 2)
             self.assertEqual(sources[0]["name"], "192.0.2.5")
