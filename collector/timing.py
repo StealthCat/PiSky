@@ -52,7 +52,7 @@ def named_sources(sources, now):
         if pending is None and now >= expires:
             pending = _resolver.submit(resolve_name, address)
         _lookups[address] = name, expires, pending
-        result.append({**source, "name": name})
+        result.append({**source, "name": name, "address": str(ipaddress.ip_address(address))})
     for address in _lookups.keys() - active:
         _, _, pending = _lookups.pop(address)
         if pending is not None:
