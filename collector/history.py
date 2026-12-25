@@ -3,6 +3,7 @@
 The collector hands over samples in memory. A separate thread writes them once
 a minute, so a slow disk or database never delays the live gpsd reports.
 """
+import ipaddress
 import json
 import math
 import os
@@ -645,20 +646,45 @@ class History:
         start = math.ceil(since / step) * step
         count = max(0, math.ceil((int(now) - start) / step))
         gps, sources = {}, {}
-        for subject, name, t, value in self.database.run(
-                "SELECT subject, name, t - t %% %d, SUM(value * samples) / SUM(samples) FROM %s "
+        # Older collectors sometimes stored a hostname as the key and sometimes the
+        # numeric address. Use only unambiguous current address/name pairs to join
+        # those legacy series at report time; leave the underlying samples untouched.
+        labels = self.labels.copy()
+        aliases = {}
+        for subject, label in labels.items():
+            try:
+                address = str(ipaddress.ip_address(subject[7:]))
+            except ValueError:
+                continue
+            if label != address:
+                aliases.setdefault(label.casefold(), set()).add(address)
+        source_totals = {}
+        for subject, name, t, total, samples in self.database.run(
+                "SELECT subject, name, t - t %% %d, SUM(value * samples), SUM(samples) FROM %s "
                 "WHERE host = ? AND t >= ? AND t < ? GROUP BY subject, name, t - t %% %d" % (step, table, step),
                 (self.host, start, int(now))):
             index = (int(t) - start) // step
-            if value is None or not 0 <= index < count:
+            if total is None or not samples or not 0 <= index < count:
                 continue
             if subject.startswith("source "):
                 if not self.chrony:
                     continue
-                group = sources.setdefault(subject[7:], {"label": self.labels.get(subject, subject[7:])})
+                key = subject[7:]
+                try:
+                    key = str(ipaddress.ip_address(key))
+                except ValueError:
+                    candidates = aliases.get(key.casefold(), set())
+                    if len(candidates) == 1:
+                        key = next(iter(candidates))
+                entry = source_totals.setdefault((key, name, index), [0.0, 0])
+                entry[0] += float(total)
+                entry[1] += int(samples)
             else:
                 group = gps.setdefault(subject, {})
-            group.setdefault(name, [None] * count)[index] = float("%.4g" % float(value))
+                group.setdefault(name, [None] * count)[index] = float("%.4g" % (float(total) / int(samples)))
+        for (key, name, index), (total, samples) in source_totals.items():
+            group = sources.setdefault(key, {"label": labels.get("source " + key, key)})
+            group.setdefault(name, [None] * count)[index] = float("%.4g" % (total / samples))
         return {"start": start, "step": step, "gps": gps, "sources": sources}
 
     def timeline(self, now, since, records):
